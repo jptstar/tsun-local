@@ -92,17 +92,17 @@ class ProtocolFieldRegressionTests(unittest.TestCase):
         version = manifest["version"]
         self.assertRegex(version, r"^\d+\.\d+\.\d+(?:-beta\.\d+)?$")
         if "-beta." in version:
-            self.assertNotIn(f"<strong>{version}</strong>", readme)
+            self.assertNotIn(f"**TSUN Local {version}**", readme)
             changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
             stable_match = re.search(
                 r"^## \[(\d+\.\d+\.\d+)\] - ", changelog, re.MULTILINE
             )
             self.assertIsNotNone(stable_match)
             self.assertIn(
-                f"<strong>{stable_match.group(1)}</strong>", readme
+                f"**TSUN Local {stable_match.group(1)}**", readme
             )
         else:
-            self.assertIn(f"<strong>{version}</strong>", readme)
+            self.assertIn(f"**TSUN Local {version}**", readme)
 
 
 if __name__ == "__main__":

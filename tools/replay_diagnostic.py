@@ -34,7 +34,7 @@ from tsun_local_replay.protocol_02b0 import (  # noqa: E402
     parse_modbus_response,
 )
 from tsun_local_replay.protocol_1511 import (  # noqa: E402
-    PV_COUNT as PV_COUNT_1511,
+    MAX_PV_COUNT as PV_COUNT_1511,
     decode_alarms as decode_1511_alarms,
     decode_measurements as decode_1511_measurements,
     parse_1511_response,

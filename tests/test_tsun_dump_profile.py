@@ -20,9 +20,10 @@ SPEC.loader.exec_module(TOOL)
 
 class TsunDumpProfileTests(unittest.TestCase):
     def test_prompt_asks_one_model_per_inverter_and_merges_duplicates(self) -> None:
+        ms800 = str(TOOL.TSUN_INVERTER_MODELS.index("TSOL-MS800") + 1)
         with mock.patch.object(TOOL, "load_upload_profile", return_value={"tester_name": "", "declared_devices": []}), mock.patch.object(TOOL, "save_upload_profile") as save, mock.patch(
             "builtins.input",
-            side_effect=["Marcus", "2", "", "9", "9"],
+            side_effect=["Marcus", "2", "", ms800, ms800],
         ):
             name, devices = TOOL._prompt_upload_profile()
         self.assertEqual(name, "Marcus")

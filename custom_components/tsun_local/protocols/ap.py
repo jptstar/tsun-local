@@ -7,10 +7,36 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from copy import deepcopy
 from typing import Any
 
 STREAM_CLOSE_TIMEOUT = 2.0
+
+
+def _build_crc16_table() -> tuple[int, ...]:
+    """Precompute the reflected 0xA001 CRC-16 lookup table (one entry per byte)."""
+    table = []
+    for value in range(256):
+        crc = value
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
+        table.append(crc)
+    return tuple(table)
+
+
+CRC16_TABLE = _build_crc16_table()
+
+
+def crc16_value(data: bytes) -> int:
+    """Return the CRC-16 (init 0xFFFF, poly 0xA001) of ``data`` as an integer.
+
+    Table-driven equivalent of the historical bitwise loop; the result is
+    identical for every input.
+    """
+    table = CRC16_TABLE
+    crc = 0xFFFF
+    for byte in data:
+        crc = (crc >> 8) ^ table[(crc ^ byte) & 0xFF]
+    return crc
 
 
 class TsunProtocolError(Exception):
@@ -67,7 +93,15 @@ class ProtocolTrace:
     @property
     def events(self) -> tuple[dict[str, Any], ...]:
         """Return a detached snapshot suitable for diagnostics export."""
-        return tuple(deepcopy(event) for event in self._events)
+        # Events only hold str/int values plus one flat dict of str (``error``),
+        # so copying that nested dict is equivalent to a deep copy.
+        return tuple(
+            {
+                key: dict(value) if isinstance(value, dict) else value
+                for key, value in event.items()
+            }
+            for event in self._events
+        )
 
 
 def checksum_ap(data: bytes) -> int:

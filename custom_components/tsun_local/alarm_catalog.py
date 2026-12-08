@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 
@@ -409,6 +410,7 @@ def _language_texts(language: str) -> dict[str, str]:
     )
 
 
+@lru_cache(maxsize=4096)
 def _alarm_name(definition: AlarmDefinition, language: str) -> str:
     """Return localized wording followed by the stable protocol position."""
     texts = _language_texts(language)
@@ -434,12 +436,13 @@ def decode_active_alarms(
     active: list[ActiveAlarm] = []
     for source in ALARM_SOURCES_BY_PROTOCOL[selected]:
         value = measurements.get(source.key)
-        if not isinstance(value, int):
+        if not isinstance(value, int) or not value:
             continue
+        positions = ALARM_BY_PROTOCOL_POSITION[selected]
         for bit in range(16):
             if not value & (1 << bit):
                 continue
-            definition = ALARM_BY_PROTOCOL_POSITION[selected][(source.key, bit)]
+            definition = positions[(source.key, bit)]
             active.append(
                 ActiveAlarm(
                     identifier=definition.identifier,

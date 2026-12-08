@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import asyncio
+from functools import lru_cache
 import logging
+import struct
 import time
 
 from . import TsunReadResult
@@ -15,6 +17,7 @@ from .ap import (
     TsunProtocolError,
     async_close_writer,
     build_ap_frame,
+    crc16_value,
     parse_ap_frame,
     read_ap_frame,
 )
@@ -176,13 +179,14 @@ PV_MEASUREMENT_NAMES = (
 )
 
 
+@lru_cache(maxsize=64)
+def _words_le(count: int) -> struct.Struct:
+    """Return a cached unpacker for ``count`` little-endian 16-bit words."""
+    return struct.Struct(f"<{count}H")
+
+
 def crc16_1511(data: bytes) -> bytes:
-    crc = 0xFFFF
-    for byte in data:
-        crc ^= byte
-        for _ in range(8):
-            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
-    return crc.to_bytes(2, "big")
+    return crc16_value(data).to_bytes(2, "big")
 
 
 def build_1511_request(address_tag: int, function: int, start: int, end: int) -> bytes:
@@ -208,7 +212,7 @@ def parse_1511_response(frame: bytes, address_tag: int, function: int, start: in
     if data_length != count * 2 or len(frame) != 8 + data_length + 2:
         raise TsunProtocolError("Unexpected 1511 data length")
     values = frame[8 : 8 + data_length]
-    return {start + index: int.from_bytes(values[index * 2 : index * 2 + 2], "little") for index in range(count)}
+    return dict(zip(range(start, start + count), _words_le(count).unpack(values)))
 
 
 def _u32_type5(registers: dict[int, int], high_address: int) -> int:
@@ -224,6 +228,7 @@ def decode_firmware_versions(registers: dict[int, int]) -> dict[str, str]:
     return {key: firmware_version(registers[address]) for key, address in FIRMWARE_VERSION_REGISTERS.items() if address in registers}
 
 
+@lru_cache(maxsize=16)
 def _measurement_keys(pv_count: int) -> frozenset[str]:
     return AC_MEASUREMENT_KEYS | TITAN_DIAGNOSTIC_KEYS | ADVANCED_GRID_KEYS | ALARM_MEASUREMENT_KEYS | frozenset(f"pv{number}_{measurement}" for number in range(1, pv_count + 1) for measurement in PV_MEASUREMENT_NAMES) | frozenset(f"pv{number}_alarm_raw" for number in range(1, pv_count + 1))
 

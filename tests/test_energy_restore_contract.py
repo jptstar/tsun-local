@@ -36,13 +36,47 @@ class EnergyRestoreContractTests(unittest.TestCase):
         self.assertNotIn("_daily_reset_override", source)
         self.assertNotIn("_daily_reset_successes", source)
 
+    def test_midnight_without_reading_publishes_zero_not_unavailable(self) -> None:
+        """Recorder safety: an unavailable midnight leaves yesterday's final
+        value as the previous state, so a late first reading within 10 % of it
+        is booked as a negative sum step (found by red team on real HA)."""
+        source = (ROOT / "custom_components/tsun_local/sensor.py").read_text(
+            encoding="utf-8"
+        )
+        start = source.index("def _async_midnight_rollover")
+        body = source[start : source.index("@callback", start)]
+        self.assertNotIn("online=False", body)
+        self.assertEqual(body.count("reset_for_date("), 2)
+
+    def test_midnight_zero_then_late_first_reading_counts_from_zero(self) -> None:
+        from datetime import date
+        import sys
+        sys.path.insert(0, str(ROOT / "custom_components/tsun_local"))
+        try:
+            from daily_energy import DailyEnergyTracker
+        finally:
+            sys.path.pop(0)
+        tracker = DailyEnergyTracker(date(2026, 12, 6), value=8.0, raw_daily=8.0, total_energy=1008.0)
+        self.assertEqual(
+            tracker.reset_for_date(date(2026, 12, 7), raw_daily=8.0, total_energy=1008.0), 0.0
+        )
+        self.assertAlmostEqual(
+            tracker.update(current_date=date(2026, 12, 7), raw_daily=7.6, total_energy=1015.6, online=True), 7.6
+        )
+        # stale register at dawn must not count as production
+        t2 = DailyEnergyTracker(date(2026, 12, 6), value=8.0, raw_daily=8.0, total_energy=1008.0)
+        t2.reset_for_date(date(2026, 12, 7), raw_daily=8.0, total_energy=1008.0)
+        self.assertEqual(
+            t2.update(current_date=date(2026, 12, 7), raw_daily=8.0, total_energy=1008.0, online=True), 0.0
+        )
+
     def test_missing_energy_without_history_is_unavailable_not_unknown(self) -> None:
         source = (ROOT / "custom_components/tsun_local/sensor.py").read_text(
             encoding="utf-8"
         )
         self.assertIn("self._daily_tracker is not None", source)
         self.assertIn("self._daily_tracker.value is not None", source)
-        self.assertIn("or self._restored_energy_value is not None", source)
+        self.assertIn("self._lifetime_tracker.value is not None", source)
         self.assertNotIn("return True", source)
 
     def test_1511_adds_all_validated_pv_entities_even_before_live_detection(self) -> None:

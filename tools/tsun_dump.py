@@ -22,11 +22,13 @@ import base64
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import errno
 import hashlib
 import http.client
 from html.parser import HTMLParser
 from ipaddress import IPv4Address, IPv4Network, ip_network
 import json
+import locale
 import math
 import os
 from pathlib import Path
@@ -41,7 +43,7 @@ import urllib.error
 import urllib.request
 
 
-TOOL_VERSION = "2.9.2"
+TOOL_VERSION = "2.9.3"
 DUMP_FORMAT = "tsun-local-hardware-dump"
 SCHEMA_VERSION = 3
 SOURCE_URL = "https://raw.githubusercontent.com/jptstar/tsun-local/main/tools/tsun_dump.py"
@@ -252,11 +254,12 @@ RESEARCH_EXTENDED_PROBE_CATALOG: tuple[dict[str, Any], ...] = (
 )
 
 TSUN_INVERTER_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("GEN3 · 1 in 1", ("TSOL-MS300", "TSOL-MS350", "TSOL-MS400", "TSOL-MX400", "TSOL-MX450", "TSOL-MX500")),
+    ("GEN3 · 1 in 1", ("TSOL-MS300", "TSOL-MS350", "TSOL-MS400", "TSOL-MX400", "TSOL-MX450")),
+    ("GEN4 · 1097", ("TSOL-MX500", "TSOL-MX3000D", "TSOL-MX3000D-T")),
     ("GEN3 · 2 in 1", ("TSOL-MS600", "TSOL-MS700", "TSOL-MS800", "TSOL-MX800", "TSOL-MX900", "TSOL-MX1000", "TSOL-MX800Elite", "TSOL-MX800Lite")),
     ("GEN3 · 4 in 1", ("TSOL-MS1600", "TSOL-MS1800", "TSOL-MS2000", "TSOL-MX2250")),
-    ("GEN3 · 6 in 1 · single phase", ("TSOL-MX2400D", "TSOL-MX2500D", "TSOL-MX2700D", "TSOL-MX3000D", "TSOL-MX3300D")),
-    ("GEN3 · 6 in 1 · three phase", ("TSOL-MX2400D-T", "TSOL-MX2500D-T", "TSOL-MX2700D-T", "TSOL-MX3000D-T", "TSOL-MX3300D-T")),
+    ("6 in 1 · single phase · generation unconfirmed", ("TSOL-MX2400D", "TSOL-MX2500D", "TSOL-MX2700D", "TSOL-MX3300D")),
+    ("6 in 1 · three phase · generation unconfirmed", ("TSOL-MX2400D-T", "TSOL-MX2500D-T", "TSOL-MX2700D-T", "TSOL-MX3300D-T")),
     ("TITAN", ("TSOL-MS3000", "TSOL-MP2250", "TSOL-MP3000", "TSOL-MP3680", "TSOL-MP3750", "TSOL-MP4000", "TSOL-MP4600", "TSOL-MP5000", "TSOL-MP6000")),
     ("MG · high-power PV", ("TSOL-MG700", "TSOL-MG750", "TSOL-MG800", "TSOL-MG1400", "TSOL-MG1500", "TSOL-MG1600", "TSOL-MG2800", "TSOL-MG3000", "TSOL-MG3200")),
     ("ML · AC module", ("TSOL-ML500",)),
@@ -465,6 +468,7 @@ class ProtocolDetectionError(RuntimeError):
     def __init__(self, message: str, attempts: list[dict[str, Any]]) -> None:
         super().__init__(message)
         self.attempts = attempts
+        self.host_level_failure: str | None = None
 
 
 class TsunUpdateError(Exception):
@@ -645,6 +649,19 @@ class DiscoveryDevice:
     tuya_framing: set[str] = field(default_factory=set)
 
 
+_HOST_UNREACHABLE_ERRNOS = frozenset(
+    code
+    for code in (
+        getattr(errno, name, None)
+        for name in ("EHOSTUNREACH", "ENETUNREACH", "ENETDOWN", "EHOSTDOWN")
+    )
+    if code is not None
+)
+# Connecting to an unreachable address must not block for the whole read
+# timeout on every attempt: a LAN logger answers a TCP SYN in milliseconds.
+CONNECT_TIMEOUT_CAP = 3.0
+
+
 def safe_error_details(error: Exception) -> dict[str, str]:
     """Return useful error details without addresses, serials or payload IDs."""
     result = {"type": type(error).__name__}
@@ -656,7 +673,39 @@ def safe_error_details(error: Exception) -> dict[str, str]:
         result["detail"] = "connection reset by device"
     elif isinstance(error, ConnectionRefusedError):
         result["detail"] = "connection refused by device"
+    elif isinstance(error, socket.gaierror):
+        result["detail"] = "host name could not be resolved"
+    elif (
+        isinstance(error, OSError)
+        and error.errno in _HOST_UNREACHABLE_ERRNOS
+    ):
+        result["detail"] = "network or host unreachable"
+    phase = getattr(error, "tsun_phase", None)
+    if phase in ("connect", "read"):
+        result["phase"] = phase
     return result
+
+
+def _tag_phase(error: BaseException, phase: str) -> None:
+    """Remember whether a transport error happened while connecting or reading."""
+    if getattr(error, "tsun_phase", None) is None:
+        try:
+            error.tsun_phase = phase  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+
+def _open_connection(
+    host: str, port: int, timeout: float
+) -> socket.socket:
+    """Open a TCP connection, tagging connect-phase errors for classification."""
+    try:
+        return socket.create_connection(
+            (host, port), timeout=min(timeout, CONNECT_TIMEOUT_CAP)
+        )
+    except OSError as err:
+        _tag_phase(err, "connect")
+        raise
 
 
 # ---------------------------------------------------------------------------
@@ -851,10 +900,14 @@ def exchange_ap(
     timeout: float = DEFAULT_TIMEOUT,
 ) -> bytes:
     request = build_ap_frame(logger_sn, payload, sensor_list=sensor_list)
-    with socket.create_connection((host, port), timeout=timeout) as sock:
+    with _open_connection(host, port, timeout) as sock:
         sock.settimeout(timeout)
-        sock.sendall(request)
-        return parse_ap_frame(read_ap_frame(sock))
+        try:
+            sock.sendall(request)
+            return parse_ap_frame(read_ap_frame(sock))
+        except OSError as err:
+            _tag_phase(err, "read")
+            raise
 
 
 def read_modbus_block(
@@ -890,10 +943,14 @@ def _observe_02b0_read(
     payload = build_modbus_request(start, end)
     request = build_ap_frame(logger_sn, payload, sensor_list=sensor_list)
     started = time.monotonic()
-    with socket.create_connection((host, port), timeout=timeout) as sock:
+    with _open_connection(host, port, timeout) as sock:
         sock.settimeout(timeout)
-        sock.sendall(request)
-        first_frame = read_ap_frame(sock)
+        try:
+            sock.sendall(request)
+            first_frame = read_ap_frame(sock)
+        except OSError as err:
+            _tag_phase(err, "read")
+            raise
         first_latency_ms = round((time.monotonic() - started) * 1000, 1)
         first_payload = parse_ap_frame(first_frame)
         observation: dict[str, Any] = {
@@ -1452,6 +1509,45 @@ def scan_tcp_network(
     return sorted(found, key=_host_sort_key)
 
 
+DISCOVERY_SCAN_WORKERS = 96  # below the default macOS 256 descriptor limit
+
+
+def scan_tcp_ports_parallel(
+    networks: Iterable[IPv4Network],
+    port_timeouts: dict[int, float],
+) -> dict[int, list[str]]:
+    """Scan several ports on several networks in one bounded worker pool.
+
+    The pool is shared, so the three discovery ports no longer run one after
+    another; the connect timeout of each port is unchanged.
+    """
+    jobs = [
+        (str(host), port, timeout)
+        for network in networks
+        for host in network.hosts()
+        for port, timeout in port_timeouts.items()
+    ]
+    found: dict[int, set[str]] = {port: set() for port in port_timeouts}
+    if jobs:
+        with ThreadPoolExecutor(
+            max_workers=min(DISCOVERY_SCAN_WORKERS, len(jobs))
+        ) as executor:
+            futures = {
+                executor.submit(_tcp_port_open, host, port, timeout): (host, port)
+                for host, port, timeout in jobs
+            }
+            for future in as_completed(futures):
+                host, port = futures[future]
+                try:
+                    if future.result():
+                        found[port].add(host)
+                except OSError:
+                    pass
+    return {
+        port: sorted(hosts, key=_host_sort_key) for port, hosts in found.items()
+    }
+
+
 def _tuya_framing(payload: bytes, listen_port: int) -> str:
     '''Return a non-secret framing classification for one passive UDP packet.'''
     if payload.startswith(b"\x00\x00\x55\xaa"):
@@ -1521,7 +1617,9 @@ def discover_tuya_udp(timeout: float) -> list[DiscoveryDevice]:
     return sorted(devices.values(), key=lambda item: _host_sort_key(item.host))
 
 
-def _tuya_candidate_metadata(device: DiscoveryDevice) -> dict[str, Any]:
+def _tuya_candidate_metadata(
+    device: DiscoveryDevice, *, user_selected_host: bool = False
+) -> dict[str, Any]:
     '''Return privacy-safe Tuya evidence for a discovery report.'''
     return {
         "transport_kind": "tuya_oem_candidate",
@@ -1529,6 +1627,10 @@ def _tuya_candidate_metadata(device: DiscoveryDevice) -> dict[str, Any]:
         "tuya_udp_seen": device.tuya_udp_seen,
         "tuya_udp_ports": sorted(device.tuya_udp_ports),
         "tuya_framing": sorted(device.tuya_framing),
+        **tuya_inverter_assessment(
+            tsun_link_evidence=_tsun_link_evidence(device),
+            user_selected_host=user_selected_host,
+        ),
     }
 
 
@@ -2348,32 +2450,52 @@ def discover_candidates(
 
     udp_targets = {"255.255.255.255"}
     udp_targets.update(str(network.broadcast_address) for network in networks)
-    initial_udp = discover_udp_targets(udp_targets, timeout=args.discovery_timeout)
-    tuya_udp = discover_tuya_udp(args.discovery_timeout)
-
-    devices: dict[str, DiscoveryDevice] = {}
-    for incoming in (*initial_udp, *tuya_udp):
-        current = devices.setdefault(incoming.host, DiscoveryDevice(host=incoming.host))
-        _merge_device(current, incoming)
-        networks.add(_network_around_host(incoming.host))
-
+    port_timeouts = {
+        args.port: args.tcp_scan_timeout,
+        80: args.http_scan_timeout,
+        TUYA_TCP_PORT: args.tcp_scan_timeout,
+    }
     tcp_hosts: set[str] = set()
     http_hosts: set[str] = set()
     tuya_hosts: set[str] = set()
-    for network in sorted(networks, key=lambda item: (int(item.network_address), item.prefixlen)):
-        print(
-            f"Network discovery: scanning {network} on TCP {args.port}, "
-            f"HTTP 80 and Tuya TCP {TUYA_TCP_PORT}..."
+    scanned: set[IPv4Network] = set()
+
+    def scan_networks(batch: set[IPv4Network]) -> None:
+        for network in sorted(
+            batch, key=lambda item: (int(item.network_address), item.prefixlen)
+        ):
+            print(
+                f"Network discovery: scanning {network} on TCP {args.port}, "
+                f"HTTP 80 and Tuya TCP {TUYA_TCP_PORT}..."
+            )
+        result = scan_tcp_ports_parallel(batch, port_timeouts)
+        tcp_hosts.update(result.get(args.port, []))
+        http_hosts.update(result.get(80, []))
+        tuya_hosts.update(result.get(TUYA_TCP_PORT, []))
+        scanned.update(batch)
+
+    # UDP announcements are passive/broadcast waits: run them while the TCP
+    # scan of the already-known local networks is in progress.
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        udp_future = executor.submit(
+            discover_udp_targets, udp_targets, timeout=args.discovery_timeout
         )
-        tcp_hosts.update(
-            scan_tcp_network(network, args.port, timeout=args.tcp_scan_timeout)
-        )
-        http_hosts.update(
-            scan_tcp_network(network, 80, timeout=args.http_scan_timeout)
-        )
-        tuya_hosts.update(
-            scan_tcp_network(network, TUYA_TCP_PORT, timeout=args.tcp_scan_timeout)
-        )
+        tuya_future = executor.submit(discover_tuya_udp, args.discovery_timeout)
+        scan_networks(set(networks))
+        initial_udp = udp_future.result()
+        tuya_udp = tuya_future.result()
+
+    devices: dict[str, DiscoveryDevice] = {}
+    extra: set[IPv4Network] = set()
+    for incoming in (*initial_udp, *tuya_udp):
+        current = devices.setdefault(incoming.host, DiscoveryDevice(host=incoming.host))
+        _merge_device(current, incoming)
+        found_network = _network_around_host(incoming.host)
+        networks.add(found_network)
+        if found_network not in scanned:
+            extra.add(found_network)
+    if extra:
+        scan_networks(extra)
 
     candidate_hosts = sorted(tcp_hosts | http_hosts, key=_host_sort_key)
     if candidate_hosts:
@@ -2525,7 +2647,8 @@ def resolve_targets(
             "sources": sorted(device.sources),
             "firmware_version": device.firmware_version,
             "protocol_hint": device.protocol_hint,
-            **(_tuya_candidate_metadata(device) if tuya_candidate else {}),
+            "tuya_evidence": _is_tuya_candidate(device),
+            **(_tuya_candidate_metadata(device, user_selected_host=True) if tuya_candidate else {}),
         }
         return [(host, monitor_sn, report)], summary
 
@@ -2578,7 +2701,8 @@ def resolve_targets(
             "sources": sorted(device.sources),
             "firmware_version": device.firmware_version,
             "protocol_hint": device.protocol_hint,
-            **(_tuya_candidate_metadata(device) if tuya_candidate else {}),
+            "tuya_evidence": _is_tuya_candidate(device),
+            **(_tuya_candidate_metadata(device, user_selected_host=True) if tuya_candidate else {}),
         }
         return [(host, monitor_sn, report)], summary
 
@@ -2631,6 +2755,7 @@ def resolve_targets(
             "sources": sorted(device.sources),
             "firmware_version": device.firmware_version,
             "protocol_hint": device.protocol_hint,
+            "tuya_evidence": _is_tuya_candidate(device),
             **(_tuya_candidate_metadata(device) if tuya_candidate else {}),
         }
         targets.append((device.host, monitor_sn, report))
@@ -2749,6 +2874,40 @@ def _probe_protocol(
         raise ValueError(f"Unsupported protocol: {protocol}")
 
 
+def _host_level_failure_kind(error: BaseException) -> str | None:
+    """Return a protocol-independent connectivity failure kind, if any.
+
+    These failures happen before any TSUN frame is sent, so retrying the other
+    protocol families on the same address cannot give a different answer.
+    """
+    if isinstance(error, socket.gaierror):
+        return "dns"
+    if isinstance(error, ConnectionRefusedError):
+        return "refused"
+    if (
+        isinstance(error, OSError)
+        and not isinstance(error, (TimeoutError, ConnectionResetError))
+        and error.errno in _HOST_UNREACHABLE_ERRNOS
+    ):
+        return "unreachable"
+    if (
+        isinstance(error, TimeoutError)
+        and getattr(error, "tsun_phase", None) == "connect"
+    ):
+        return "connect_timeout"
+    return None
+
+
+# Deterministic refusals need fewer confirmations than a connect timeout, which
+# can be a sleeping Wi-Fi logger.
+_HOST_LEVEL_CONFIRMATIONS = {
+    "dns": 2,
+    "unreachable": 2,
+    "refused": 2,
+    "connect_timeout": PROTOCOL_PROBE_RETRIES,
+}
+
+
 def detect_protocol(
     requested: str,
     host: str,
@@ -2766,8 +2925,10 @@ def detect_protocol(
         candidates = SUPPORTED_PROTOCOLS
 
     last_error: Exception | None = None
-    for protocol in candidates:
+    host_level: str | None = None
+    for position, protocol in enumerate(candidates):
         failures: list[dict[str, Any]] = []
+        kinds: list[str | None] = []
         for attempt in range(1, PROTOCOL_PROBE_RETRIES + 1):
             try:
                 _probe_protocol(protocol, host, port, sn, timeout)
@@ -2776,6 +2937,15 @@ def detect_protocol(
                 failures.append(
                     {"attempt": attempt, "error": safe_error_details(err)}
                 )
+                kinds.append(_host_level_failure_kind(err))
+                kind = kinds[0]
+                if (
+                    kind is not None
+                    and all(item == kind for item in kinds)
+                    and attempt >= _HOST_LEVEL_CONFIRMATIONS[kind]
+                ):
+                    host_level = kind
+                    break
                 if attempt < PROTOCOL_PROBE_RETRIES:
                     time.sleep(PROTOCOL_RETRY_DELAY)
                 continue
@@ -2786,12 +2956,26 @@ def detect_protocol(
         attempts.append(
             {"protocol": protocol, "result": "failure", "attempts": failures}
         )
+        if host_level is not None:
+            # The TCP connection itself failed identically on every attempt;
+            # the remaining protocol families would only repeat that failure.
+            for skipped in candidates[position + 1 :]:
+                attempts.append(
+                    {
+                        "protocol": skipped,
+                        "result": "skipped",
+                        "reason": f"host_level_failure:{host_level}",
+                    }
+                )
+            break
 
-    raise ProtocolDetectionError(
+    error = ProtocolDetectionError(
         "No supported TSUN local protocol detected after "
         f"{PROTOCOL_PROBE_RETRIES} attempts per protocol",
         attempts,
-    ) from last_error
+    )
+    error.host_level_failure = host_level
+    raise error from last_error
 
 
 @dataclass(slots=True)
@@ -3248,6 +3432,594 @@ def run_research_probe_catalog(
     return result
 
 
+# ---------------------------------------------------------------------------
+# Failure classification, logger firmware assessment, unit labels (v2.9.3)
+# ---------------------------------------------------------------------------
+
+DIAGNOSIS_SCHEMA_VERSION = 1
+# Logger firmware tails observed in community reports.  The validated 1097
+# reference exposes TCP 8899; the newer 05_02 build was reported without it.
+LOGGER_FIRMWARE_1097_REFERENCE = (5, 0, 0, 0, 0x0A)
+LOGGER_FIRMWARE_1097_TCP_8899_UNAVAILABLE = (5, 2, 0, 0, 0x0F)
+_LOGGER_FIRMWARE_TAIL = re.compile(
+    r"(\d{2})_(\d{2})\.(\d{2})\.(\d{2})\.([0-9A-Fa-f]{2})$"
+)
+HOST_LEVEL_CAUSES = frozenset(
+    {
+        "host_name_not_resolved",
+        "network_unreachable",
+        "no_response_at_address",
+    }
+)
+
+_MESSAGES: dict[str, dict[str, str]] = {
+    "host_name_not_resolved": {
+        "en": (
+            "The address could not be resolved. Enter the logger's numeric IP "
+            "address (see your router's device list), without http:// or a path."
+        ),
+        "fr": (
+            "L'adresse n'a pas pu être résolue. Saisissez l'adresse IP numérique "
+            "du logger (liste des appareils de votre box), sans http:// ni chemin."
+        ),
+    },
+    "network_unreachable": {
+        "en": (
+            "This address is not reachable from this computer. Use the logger's "
+            "IP on the same network (no VPN, guest Wi-Fi or isolated VLAN)."
+        ),
+        "fr": (
+            "Cette adresse n'est pas joignable depuis cet ordinateur. Utilisez l'IP "
+            "du logger sur le même réseau (sans VPN, Wi-Fi invité ou VLAN isolé)."
+        ),
+    },
+    "no_response_at_address": {
+        "en": (
+            "Nothing answered at this address. Check the IP in your router, that "
+            "the logger is powered and connected to Wi-Fi, and that this computer "
+            "is on the same network."
+        ),
+        "fr": (
+            "Rien ne répond à cette adresse. Vérifiez l'IP dans votre box, que le "
+            "logger est alimenté et connecté au Wi-Fi, et que cet ordinateur est "
+            "sur le même réseau."
+        ),
+    },
+    "logger_firmware_blocks_8899": {
+        "en": (
+            "The logger reports a firmware (05_02 or newer on 1097) that has been "
+            "observed without local TCP 8899, so no local read is possible yet. "
+            "Do not update the logger firmware if you rely on local monitoring; "
+            "sharing this report helps to add support."
+        ),
+        "fr": (
+            "Le logger indique un firmware (05_02 ou plus récent en 1097) observé "
+            "sans TCP 8899 local : aucune lecture locale n'est possible pour "
+            "l'instant. Ne mettez pas à jour le firmware du logger si vous "
+            "dépendez de la lecture locale ; partager ce rapport aide à ajouter "
+            "la prise en charge."
+        ),
+    },
+    "port_8899_closed_logger_web_up": {
+        "en": (
+            "The logger web page answers but TCP 8899 is refused. A recent logger "
+            "firmware or a disabled local service is the likely cause; TSUN Local "
+            "cannot read this logger yet."
+        ),
+        "fr": (
+            "La page web du logger répond mais le TCP 8899 est refusé. Cause "
+            "probable : firmware récent du logger ou service local désactivé ; "
+            "TSUN Local ne peut pas encore lire ce logger."
+        ),
+    },
+    "port_8899_closed_device_up": {
+        "en": (
+            "The address answers but nothing listens on TCP 8899: probably not a "
+            "TSUN logger (check the IP) or a logger firmware without TCP 8899."
+        ),
+        "fr": (
+            "L'adresse répond mais rien n'écoute sur le TCP 8899 : probablement "
+            "pas un logger TSUN (vérifiez l'IP) ou un firmware de logger sans "
+            "TCP 8899."
+        ),
+    },
+    "tuya_device_not_logger": {
+        "en": (
+            "This address looks like a Tuya/ThingClips device, not a TSUN logger. "
+            "Tuya devices are only detected, never read; use the IP of the "
+            "TSUN logger."
+        ),
+        "fr": (
+            "Cette adresse ressemble à un appareil Tuya/ThingClips, pas a un "
+            "logger TSUN. Les appareils Tuya sont seulement détectés, jamais lus ; "
+            "utilisez l'IP du logger TSUN."
+        ),
+    },
+    "v5_no_reply": {
+        "en": (
+            "TCP 8899 accepts the connection but the logger gives no valid reply. "
+            "Close other apps using the logger (TSUN app, another Home Assistant), "
+            "wait one minute, then retry; check the Monitor SN if it was typed by hand."
+        ),
+        "fr": (
+            "Le TCP 8899 accepte la connexion mais le logger ne donne aucune "
+            "réponse valide. Fermez les autres applications qui utilisent le "
+            "logger (appli TSUN, autre Home Assistant), attendez une minute puis "
+            "réessayez ; vérifiez le SN Monitor s'il a été saisi à la main."
+        ),
+    },
+    "connection_closed_by_logger": {
+        "en": (
+            "The logger accepts then closes the connection, usually because "
+            "another client holds its single local session. Close the TSUN app "
+            "or disable the other integration, wait one minute, then retry."
+        ),
+        "fr": (
+            "Le logger accepte puis ferme la connexion, en général car un autre "
+            "client occupe sa session locale unique. Fermez l'appli TSUN ou "
+            "désactivez l'autre intégration, attendez une minute puis réessayez."
+        ),
+    },
+    "unexpected_reply": {
+        "en": (
+            "The device answers on TCP 8899 with data that is not a valid TSUN "
+            "reply. Check that the IP belongs to the logger and retry; share the "
+            "report if it persists."
+        ),
+        "fr": (
+            "L'appareil répond sur le TCP 8899 par des données qui ne sont pas "
+            "une réponse TSUN valide. Vérifiez que l'IP est celle du logger et "
+            "réessayez ; partagez le rapport si cela persiste."
+        ),
+    },
+    "unknown": {
+        "en": "The cause could not be determined; share this report so it can be analysed.",
+        "fr": "La cause n'a pas pu être déterminée ; partagez ce rapport pour analyse.",
+    },
+}
+
+
+def assess_logger_firmware(firmware: str | None) -> dict[str, Any]:
+    """Assess a logger firmware string against the observed 1097 TCP 8899 change.
+
+    Only the public firmware identifier is inspected; nothing personal is read.
+    """
+    text = str(firmware or "").strip()[:80]
+    protocol = protocol_from_firmware(text)
+    result: dict[str, Any] = {
+        "firmware_protocol": protocol,
+        "version_tail": None,
+        "status": "unknown",
+        "tcp_8899_expected": None,
+        "warning": False,
+    }
+    if not text:
+        return result
+    if protocol != "1097":
+        result["status"] = "not_1097" if protocol else "unknown"
+        return result
+    match = _LOGGER_FIRMWARE_TAIL.search(text)
+    if match is None:
+        result["status"] = "unknown_format"
+        return result
+    major, minor, third, fourth = (int(match.group(i)) for i in range(1, 5))
+    build = int(match.group(5), 16)
+    version = (major, minor, third, fourth, build)
+    result["version_tail"] = (
+        f"{major:02d}_{minor:02d}.{third:02d}.{fourth:02d}.{build:02X}"
+    )
+    if version >= LOGGER_FIRMWARE_1097_TCP_8899_UNAVAILABLE:
+        result.update(
+            status="tcp_8899_unavailable_reported",
+            tcp_8899_expected=False,
+            warning=True,
+            exact_reported_build=(
+                version == LOGGER_FIRMWARE_1097_TCP_8899_UNAVAILABLE
+            ),
+        )
+    elif version > LOGGER_FIRMWARE_1097_REFERENCE:
+        result.update(
+            status="newer_than_validated_reference",
+            tcp_8899_expected=None,
+            warning=True,
+        )
+    elif version == LOGGER_FIRMWARE_1097_REFERENCE:
+        result.update(status="validated_reference", tcp_8899_expected=True)
+    else:
+        result.update(status="older_than_validated_reference", tcp_8899_expected=True)
+    return result
+
+
+def _console_language() -> str:
+    value = os.environ.get("TSUN_DIAGNOSTIC_LANG", "")
+    if not value:
+        try:
+            value = locale.getlocale()[0] or ""
+        except (ValueError, TypeError):
+            value = ""
+    if not value:
+        value = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
+    return "fr" if value.lower().startswith("fr") else "en"
+
+
+def _error_kind(error: dict[str, Any]) -> str:
+    kind = str(error.get("type", ""))
+    detail = str(error.get("detail", ""))
+    phase = error.get("phase")
+    if kind == "gaierror":
+        return "dns"
+    if "unreachable" in detail:
+        return "unreachable"
+    if kind == "ConnectionRefusedError":
+        return "refused"
+    if kind in ("TimeoutError", "timeout"):
+        return "connect_timeout" if phase == "connect" else "read_timeout"
+    if kind == "ConnectionResetError" or "end of TCP stream" in detail:
+        return "reset"
+    if kind == "TsunProtocolError":
+        return "invalid"
+    return "other"
+
+
+_SAFE_ATTEMPT_ERROR_KEYS = ("type", "detail", "phase")
+_PII_STRING = re.compile(
+    r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])|(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}"
+    r"|[^@\s]+@[^@\s]+|(?<!\d)\d{8,}(?!\d)"
+)
+
+
+_KNOWN_ERROR_DETAIL = re.compile(
+    r"^(?:Invalid |Unexpected |AP |Modbus exception |1511 returned |timeout |"
+    r"connection |host name |network )[A-Za-z0-9 ._-]{0,60}$"
+)
+
+
+def _scrub_text(value: Any, limit: int = 120) -> str:
+    return _PII_STRING.sub("[removed]", str(value)[:limit])
+
+
+def sanitize_detection_attempts(attempts: Any) -> list[dict[str, Any]]:
+    """Keep only the fixed, non-personal fields of detection attempts."""
+    clean: list[dict[str, Any]] = []
+    for entry in attempts if isinstance(attempts, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        item: dict[str, Any] = {
+            key: _scrub_text(entry[key], 60)
+            for key in ("protocol", "result", "reason")
+            if key in entry
+        }
+        if isinstance(entry.get("attempt"), int):
+            item["attempt"] = entry["attempt"]
+        inner = []
+        for sub in entry.get("attempts") or []:
+            if not isinstance(sub, dict) or not isinstance(sub.get("error"), dict):
+                continue
+            error = {}
+            for key in _SAFE_ATTEMPT_ERROR_KEYS:
+                if key not in sub["error"]:
+                    continue
+                text = _scrub_text(sub["error"][key], 80)
+                if key == "detail" and not _KNOWN_ERROR_DETAIL.match(text):
+                    text = "other"
+                elif key == "type" and not re.fullmatch(r"[A-Za-z0-9_]{1,40}", text):
+                    text = "other"
+                elif key == "phase" and text not in ("connect", "read"):
+                    continue
+                error[key] = text
+            inner.append(
+                {
+                    "attempt": sub["attempt"] if isinstance(sub.get("attempt"), int) else None,
+                    "error": error,
+                }
+            )
+        if "attempts" in entry:
+            item["attempts"] = inner
+        clean.append(item)
+    return clean
+
+
+_SAFE_DISCOVERY_KEYS = (
+    "attempted", "devices_found", "host_discovered", "monitor_sn_discovered",
+    "target_index", "multi_device_scan", "firmware_version", "protocol_hint",
+    "transport_kind", "tuya_tcp_6668", "tuya_udp_seen", "tuya_udp_ports",
+    "tuya_framing", "tuya_evidence", "inverter_likelihood", "non_inverter_likely",
+    "tsun_link_evidence", "support_status", "counts_as_inverter_compatibility",
+)
+
+
+def sanitize_discovery_report(discovery: Any) -> dict[str, Any]:
+    """Copy only fields designed for anonymized reports; scrub free text."""
+    if not isinstance(discovery, dict):
+        return {}
+    clean: dict[str, Any] = {}
+    for key in _SAFE_DISCOVERY_KEYS:
+        if key not in discovery:
+            continue
+        value = discovery[key]
+        if isinstance(value, str):
+            value = _scrub_text(value, 80)
+        elif isinstance(value, (list, tuple, set)):
+            value = sorted(_scrub_text(item, 40) for item in value)
+        elif not isinstance(value, (bool, int, float, type(None))):
+            continue
+        clean[key] = value
+    sources = discovery.get("sources")
+    if isinstance(sources, (list, tuple, set)):
+        clean["sources"] = sorted(_scrub_text(item, 40) for item in sources)
+    return clean
+
+
+def classify_detection_failure(
+    attempts: list[dict[str, Any]] | None,
+    *,
+    discovery: dict[str, Any] | None = None,
+    logger_web: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Explain a failed protocol detection with an actionable, anonymous cause."""
+    discovery = discovery if isinstance(discovery, dict) else {}
+    logger_web = logger_web if isinstance(logger_web, dict) else {}
+    kinds: list[str] = []
+    for entry in attempts or []:
+        if not isinstance(entry, dict):
+            continue
+        for item in entry.get("attempts") or []:
+            if isinstance(item, dict) and isinstance(item.get("error"), dict):
+                kinds.append(_error_kind(item["error"]))
+    counts = {kind: kinds.count(kind) for kind in sorted(set(kinds))}
+    sources = {str(item).lower() for item in (discovery.get("sources") or [])}
+    web_up = bool(logger_web.get("pages_found")) or "http80" in sources
+    tuya_seen = bool(
+        discovery.get("tuya_evidence")
+        or discovery.get("tuya_tcp_6668")
+        or discovery.get("tuya_udp_seen")
+    )
+    firmware = assess_logger_firmware(
+        discovery.get("firmware_version")
+        or (logger_web.get("summary") or {}).get("logger_firmware_version")
+    )
+    sn_by_hand = discovery.get("monitor_sn_discovered") is False
+
+    connected_kinds = {"read_timeout", "reset", "invalid", "other"}
+    host_kinds = {"dns", "unreachable", "refused", "connect_timeout"}
+    present = set(kinds)
+    evidence: list[str] = []
+    confidence = "high"
+
+    if not present:
+        cause, confidence = "unknown", "low"
+    elif present <= host_kinds or not (present & connected_kinds):
+        # Every transport error happened before any frame could be exchanged.
+        for kind in ("dns", "unreachable", "connect_timeout", "refused"):
+            if kind in present:
+                dominant = kind
+                break
+        if len(present) > 1:
+            confidence = "medium"
+        if dominant == "dns":
+            cause = "host_name_not_resolved"
+        elif dominant == "unreachable":
+            cause = "network_unreachable"
+        elif dominant == "connect_timeout":
+            cause = "no_response_at_address"
+            if web_up or tuya_seen:
+                confidence = "medium"
+        else:  # refused: the host is up, nothing listens on the port
+            if firmware["warning"]:
+                cause = "logger_firmware_blocks_8899"
+            elif web_up:
+                cause = "port_8899_closed_logger_web_up"
+            elif tuya_seen:
+                cause = "tuya_device_not_logger"
+            else:
+                cause = "port_8899_closed_device_up"
+                confidence = "medium"
+    else:
+        if present & connected_kinds and present & host_kinds:
+            evidence.append("intermittent_connectivity")
+            confidence = "medium"
+        if "invalid" in present:
+            cause = "unexpected_reply"
+        elif "reset" in present:
+            cause = "connection_closed_by_logger"
+        elif "read_timeout" in present:
+            cause = "v5_no_reply"
+        else:
+            cause, confidence = "unknown", "low"
+        if firmware["warning"] and cause in ("v5_no_reply", "connection_closed_by_logger"):
+            cause = "logger_firmware_blocks_8899"
+            confidence = "medium"
+        elif tuya_seen and cause == "v5_no_reply":
+            evidence.append("tuya_tcp_6668_same_address")
+            confidence = "medium"
+        if sn_by_hand and cause == "v5_no_reply":
+            evidence.append("monitor_sn_entered_manually")
+
+    if web_up:
+        evidence.append("logger_web_page_answered")
+    if tuya_seen:
+        evidence.append("tuya_evidence_same_address")
+    if firmware["warning"]:
+        evidence.append(f"logger_firmware_{firmware['status']}")
+    evidence = sorted(set(evidence))
+    return {
+        "schema_version": DIAGNOSIS_SCHEMA_VERSION,
+        "cause": cause,
+        "confidence": confidence,
+        "host_level": cause in HOST_LEVEL_CAUSES,
+        "error_kind_counts": counts,
+        "evidence": evidence,
+        "logger_firmware_assessment": firmware,
+        "user_action": dict(_MESSAGES[cause]),
+    }
+
+
+def firmware_warning_message(assessment: dict[str, Any]) -> dict[str, str] | None:
+    """Return the user-facing warning for a logger firmware assessment."""
+    status = assessment.get("status")
+    if status == "tcp_8899_unavailable_reported":
+        return dict(_MESSAGES["logger_firmware_blocks_8899"])
+    if status == "newer_than_validated_reference":
+        return {
+            "en": (
+                "This logger firmware is newer than the validated reference "
+                "(05_00.00.00.0A). A newer build has been reported without local "
+                "TCP 8899: update the logger with caution."
+            ),
+            "fr": (
+                "Ce firmware de logger est plus récent que la référence validée "
+                "(05_00.00.00.0A). Une version plus récente a été signalée sans "
+                "TCP 8899 local : mettez le logger à jour avec prudence."
+            ),
+        }
+    return None
+
+
+# --- Tuya: detection only -------------------------------------------------
+
+def tuya_inverter_assessment(
+    *,
+    tsun_link_evidence: Iterable[str],
+    user_selected_host: bool,
+) -> dict[str, Any]:
+    """Classify whether a Tuya device plausibly is a TSUN microinverter.
+
+    The tool never reads Tuya status; this only prevents unrelated Tuya devices
+    seen during a network scan from being counted as inverters.
+    """
+    evidence = sorted(set(str(item) for item in tsun_link_evidence))
+    if evidence:
+        likelihood = "possible_inverter"
+    elif user_selected_host:
+        likelihood = "unconfirmed_user_selected"
+    else:
+        likelihood = "probably_not_inverter"
+    return {
+        "inverter_likelihood": likelihood,
+        "non_inverter_likely": likelihood == "probably_not_inverter",
+        "tsun_link_evidence": evidence,
+        "support_status": "detected_not_supported",
+        "counts_as_inverter_compatibility": False,
+    }
+
+
+def _tsun_link_evidence(device: DiscoveryDevice) -> list[str]:
+    evidence = []
+    if device.tcp_8899_open:
+        evidence.append("tcp_8899_open")
+    if device.serial_candidates:
+        evidence.append("logger_identity_found")
+    if device.firmware_version:
+        evidence.append("logger_firmware_found")
+    if device.protocol_hint:
+        evidence.append("protocol_hint")
+    sources = {str(item) for item in device.sources}
+    if sources & {"udp48899", "ap_identity", "http80"}:
+        evidence.append("logger_discovery_source")
+    return sorted(set(evidence))
+
+
+# --- Local per-unit label --------------------------------------------------
+
+UNIT_LABEL_MAX_LENGTH = 32
+_UNIT_LABEL_FORBIDDEN = (
+    re.compile(r"\d{1,3}(?:[.:]\d{1,3}){3}"),  # IPv4-like
+    re.compile(r"(?:[0-9A-Fa-f]{2}[:-]){2,}[0-9A-Fa-f]{2}"),  # MAC-like
+    re.compile(r"@"),  # e-mail-like
+    re.compile(r"\d{6,}"),  # serial-like digit run
+    re.compile(r"[A-Za-z0-9]{12,}"),  # long token
+    re.compile(r"https?://", re.IGNORECASE),
+)
+
+
+def clean_unit_label(value: str) -> str:
+    """Validate a user-chosen unit label (e.g. a roof name) for the report."""
+    text = " ".join(str(value).split())
+    if not text:
+        raise ValueError("unit label is empty")
+    if len(text) > UNIT_LABEL_MAX_LENGTH:
+        raise ValueError(f"unit label is limited to {UNIT_LABEL_MAX_LENGTH} characters")
+    if any(ord(char) < 32 or ord(char) == 127 for char in text):
+        raise ValueError("unit label contains control characters")
+    for pattern in _UNIT_LABEL_FORBIDDEN:
+        if pattern.search(text):
+            raise ValueError(
+                "unit label looks like an address, serial number, e-mail or "
+                "network name; use a simple name such as 'North roof'"
+            )
+    return text
+
+
+def _unit_label_arg(value: str) -> tuple[int | None, str]:
+    """Parse ``[N=]LABEL`` for --label."""
+    index: int | None = None
+    text = value
+    head, sep, tail = value.partition("=")
+    if sep and head.strip().isdigit():
+        index = int(head.strip())
+        text = tail
+        if index < 1 or index > 99:
+            raise argparse.ArgumentTypeError("label target number must be 1-99")
+    try:
+        return index, clean_unit_label(text)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError(str(err)) from None
+
+
+def unit_label_for_target(
+    labels: Iterable[tuple[int | None, str]] | None,
+    discovered_index: int,
+    sequence: int,
+    total: int,
+) -> str | None:
+    """Pick the label for one target (numbered labels first, then in order)."""
+    items = list(labels or [])
+    for number, text in items:
+        if number == discovered_index:
+            return text
+    plain = [text for number, text in items if number is None]
+    if total == 1 and len(plain) == 1:
+        return plain[0]
+    if 1 <= sequence <= len(plain) and total > 1:
+        return plain[sequence - 1]
+    return None
+
+
+# --- 1097 PV analysis ------------------------------------------------------
+
+def analyze_pv_inputs(decoded: dict[str, Any]) -> dict[str, Any] | None:
+    """Tabulate PV inputs and detect the paired-panel current pattern."""
+    count = decoded.get("detected_pv_count")
+    if not isinstance(count, int) or count < 1:
+        return None
+    rows = []
+    for number in range(1, count + 1):
+        voltage = decoded.get(f"pv{number}_voltage")
+        current = decoded.get(f"pv{number}_current")
+        power = decoded.get(f"pv{number}_power")
+        if not all(isinstance(item, (int, float)) for item in (voltage, current, power)):
+            continue
+        rows.append(
+            {"input": number, "voltage_v": voltage, "current_a": current, "power_w": power}
+        )
+    result: dict[str, Any] = {"inputs": rows, "paired_current_pattern": "not_applicable"}
+    if len(rows) >= 4 and len(rows) % 2 == 0:
+        odd = [row["current_a"] for row in rows[0::2]]
+        even = [row["current_a"] for row in rows[1::2]]
+        odd_active = sum(item >= 0.05 for item in odd)
+        even_active = sum(item >= 0.05 for item in even)
+        if odd_active and not even_active:
+            pattern = "odd_inputs_only"
+        elif even_active and not odd_active:
+            pattern = "even_inputs_only"
+        elif odd_active or even_active:
+            pattern = "all_inputs_active" if odd_active == even_active == len(odd) else "mixed"
+        else:
+            pattern = "no_current_low_light_or_night"
+        result["paired_current_pattern"] = pattern
+    return result
+
+
 def register_key(protocol: str, block: tuple, address: int) -> str:
     if protocol == "1511":
         tag, function, _start, _end = block
@@ -3479,7 +4251,7 @@ def decode_known(protocol: str, raw: dict[str, int]) -> dict[str, Any]:
             data["output_coefficient"] = round(r[0x202C] * 100 / 1024, 2)
         for number in range(1, pv_count + 1):
             base = 0x3010 + (number - 1) * 3
-            if base + 2 in r:
+            if all(address in r for address in (base, base + 1, base + 2)):
                 data[f"pv{number}_voltage"] = round(r[base] * 0.1, 2)
                 data[f"pv{number}_current"] = round(r[base + 1] * 0.01, 2)
                 data[f"pv{number}_power"] = round(r[base + 2] * 0.1, 2)
@@ -3522,7 +4294,7 @@ def decode_known(protocol: str, raw: dict[str, int]) -> dict[str, Any]:
             data["max_designed_power"] = r[0x1437]
         for number in range(1, pv_count + 1):
             base = 0x1302 + (number - 1) * 7
-            if base + 2 in r:
+            if all(address in r for address in (base, base + 1, base + 2)):
                 data[f"pv{number}_voltage"] = round(r[base] * 0.1, 2)
                 data[f"pv{number}_current"] = round(r[base + 1] * 0.01, 2)
                 data[f"pv{number}_power"] = round(r[base + 2] * 0.1, 2)
@@ -3572,7 +4344,7 @@ def decode_known(protocol: str, raw: dict[str, int]) -> dict[str, Any]:
             data["max_designed_power"] = r[0x07FA]
         bases = (0x0E10, 0x0E17, 0x0E1E, 0x0ED8, 0x0EDF, 0x0EE6)
         for number, base in enumerate(bases[:pv_count], 1):
-            if base + 2 in r:
+            if all(address in r for address in (base, base + 1, base + 2)):
                 data[f"pv{number}_voltage"] = round(r[base] * 0.1, 2)
                 data[f"pv{number}_current"] = round(r[base + 1] * 0.01, 2)
                 data[f"pv{number}_power"] = round(r[base + 2] * 0.1, 2)
@@ -3675,6 +4447,9 @@ def capture_tuya_candidate(
                 "transport_detected" if confirmed else "transport_unconfirmed"
             ),
             "capture_limitation": "encrypted_status_requires_local_key",
+            "inverter_likelihood": discovery.get("inverter_likelihood"),
+            "non_inverter_likely": bool(discovery.get("non_inverter_likely")),
+            "support_status": "detected_not_supported",
             "measurements_available": False,
             "device_reachable": confirmed,
             "requires_local_key_for_status": True,
@@ -3805,6 +4580,10 @@ def _confirmed_network_response(
     return discovered or http_replied or v5_replied
 
 
+class _SkipWeb(Exception):
+    """Internal control flow: no logger web capture for unreachable hosts."""
+
+
 def capture_protocol_detection_failure(
     args: argparse.Namespace,
     host: str,
@@ -3815,23 +4594,47 @@ def capture_protocol_detection_failure(
     """Create a privacy-safe JSON report even when no protocol is recognized."""
     created_at = datetime.now(timezone.utc)
     full = bool(args.full)
+    pre_diagnosis = classify_detection_failure(
+        error.attempts, discovery=discovery
+    )
+    unreachable = bool(pre_diagnosis["host_level"])
     raw_observations = (
         _capture_failed_protocol_observations(host, args.port, sn, args.timeout)
-        if full
+        if full and not unreachable
         else []
     )
 
-    research_detection = run_research_probe_catalog(
-        host,
-        args.port,
-        sn,
-        args.timeout,
-        requested=args.protocol,
-        hint=discovery.get("protocol_hint"),
-        full=full,
-    )
+    if unreachable:
+        # TCP could not even connect: skip every follow-up probe (minutes of
+        # timeouts) since none can succeed.
+        research_detection = {
+            "attempted": False,
+            "read_only": True,
+            "reason": "host_level_failure_confirmed",
+            "v5_transport_detected": False,
+            "candidate_protocol": None,
+        }
+    else:
+        research_detection = run_research_probe_catalog(
+            host,
+            args.port,
+            sn,
+            args.timeout,
+            requested=args.protocol,
+            hint=discovery.get("protocol_hint"),
+            full=full,
+        )
     try:
+        if unreachable:
+            raise _SkipWeb()
         logger_web = capture_logger_web_pages(host, args.http_page_timeout)
+    except _SkipWeb:
+        logger_web = {
+            "attempted": False,
+            "pages_found": 0,
+            "reason": "host_level_failure_confirmed",
+            "privacy": {"raw_html_stored": False, "host_ip_stored": False},
+        }
     except Exception as err:
         logger_web = {
             "attempted": True,
@@ -3843,7 +4646,10 @@ def capture_protocol_detection_failure(
             },
         }
 
-    if full:
+    diagnosis = classify_detection_failure(
+        error.attempts, discovery=discovery, logger_web=logger_web
+    )
+    if full and not unreachable:
         try:
             logger_dns_probe = probe_logger_dns_read_only(
                 host, min(args.timeout, 2.5)
@@ -3881,6 +4687,7 @@ def capture_protocol_detection_failure(
             "detected_protocol": None,
             "protocol_validation_status": "undetected",
             "capture_limitation": "no_supported_local_protocol_detected",
+            "failure_cause": diagnosis["cause"],
             "measurements_available": False,
             "device_reachable": _confirmed_network_response(
                 discovery, logger_web, research_detection
@@ -3909,7 +4716,9 @@ def capture_protocol_detection_failure(
             "reason": "no supported protocol selected",
         },
         "research_detection": research_detection,
-        "discovery": discovery,
+        "failure_diagnosis": diagnosis,
+        "logger_firmware_assessment": diagnosis["logger_firmware_assessment"],
+        "discovery": sanitize_discovery_report(discovery),
         "protocol_detection": {
             "requested": args.protocol,
             "selected": None,
@@ -3918,7 +4727,7 @@ def capture_protocol_detection_failure(
                 "type": type(error).__name__,
                 "message": str(error),
             },
-            "attempts": error.attempts,
+            "attempts": sanitize_detection_attempts(error.attempts),
         },
         "protocol_failure_characterization": {
             "attempted": full,
@@ -4057,8 +4866,17 @@ def capture(
         if protocol == "02b0" and args.full
         else {
             "attempted": False,
-            "reason": "requires a full 02B0 capture",
+            "reason": (
+                "02B0 characterization only applies to 02B0 captures"
+                if protocol != "02b0"
+                else "requires a full capture"
+            ),
         }
+    )
+    decoded = decode_known(protocol, merged)
+    firmware = assess_logger_firmware(
+        discovery.get("firmware_version")
+        or logger_web.get("summary", {}).get("logger_firmware_version")
     )
 
     return {
@@ -4108,7 +4926,9 @@ def capture(
             ),
             "attempts": detection_attempts,
         },
-        "decoded_known_measurements": decode_known(protocol, merged),
+        "decoded_known_measurements": decoded,
+        "pv_analysis": analyze_pv_inputs(decoded) if protocol == "1097" else None,
+        "logger_firmware_assessment": firmware,
         "capture_summary": {
             "snapshots": len(snapshots),
             "snapshot_interval_seconds": args.interval,
@@ -4699,6 +5519,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--model", help="exact physical model for metadata/file name")
     parser.add_argument(
+        "--label",
+        action="append",
+        default=[],
+        type=_unit_label_arg,
+        metavar="[N=]NAME",
+        help=(
+            "local unit label such as 'North roof' (max 32 chars, no IP, serial, "
+            "e-mail or Wi-Fi name); use N=NAME to target discovered unit N; "
+            "may be repeated"
+        ),
+    )
+    parser.add_argument(
         "--full",
         action="store_true",
         help="read additional known-safe research ranges",
@@ -4794,6 +5626,29 @@ def build_parser() -> argparse.ArgumentParser:
         help="declare an inverter model for --submit; may be repeated",
     )
     return parser
+
+
+def _print_actionable_diagnosis(document: dict[str, Any]) -> None:
+    """Print the one-line user action for failures and firmware warnings."""
+    lang = _console_language()
+    diagnosis = document.get("failure_diagnosis")
+    if isinstance(diagnosis, dict):
+        message = diagnosis["user_action"].get(lang) or diagnosis["user_action"]["en"]
+        print(f"Diagnosis: {diagnosis['cause']} ({diagnosis['confidence']})")
+        print(f"Action   : {message}")
+    assessment = document.get("logger_firmware_assessment")
+    if isinstance(assessment, dict) and not (
+        isinstance(diagnosis, dict) and diagnosis.get("cause") == "logger_firmware_blocks_8899"
+    ):
+        warning = firmware_warning_message(assessment)
+        if warning:
+            print(f"Warning  : {warning.get(lang) or warning['en']}")
+    lan = document.get("discovery") or {}
+    if lan.get("non_inverter_likely"):
+        print(
+            "Note     : Tuya device without any TSUN logger link - probably not "
+            "an inverter; detection only, not supported."
+        )
 
 
 def _print_dump_summary(document: dict[str, Any], output: Path) -> None:
@@ -4964,6 +5819,14 @@ def main() -> int:
                 file=sys.stderr,
             )
             continue
+
+        label = unit_label_for_target(
+            getattr(args, "label", None), discovered_index, sequence, total
+        )
+        document["metadata"]["unit_label"] = label
+        document["metadata"]["privacy"]["unit_label_user_supplied"] = bool(label)
+        document["metadata"]["target_index"] = discovered_index
+        _print_actionable_diagnosis(document)
 
         timestamp = datetime.fromisoformat(document["metadata"]["timestamp_utc"])
         output = output_path_for_target(
