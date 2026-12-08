@@ -41,7 +41,7 @@ import urllib.error
 import urllib.request
 
 
-TOOL_VERSION = "2.9.1"
+TOOL_VERSION = "2.9.2"
 DUMP_FORMAT = "tsun-local-hardware-dump"
 SCHEMA_VERSION = 3
 SOURCE_URL = "https://raw.githubusercontent.com/jptstar/tsun-local/main/tools/tsun_dump.py"
@@ -2501,7 +2501,11 @@ def resolve_targets(
         if monitor_sn is None and len(device.serial_candidates) == 1:
             monitor_sn = next(iter(device.serial_candidates))
             discovered_sn = True
-        tuya_candidate = monitor_sn is None and _is_tuya_candidate(device)
+        tuya_candidate = (
+            monitor_sn is None
+            and not device.serial_candidates
+            and _is_tuya_candidate(device)
+        )
         if monitor_sn is None and not tuya_candidate:
             print("Monitor SN could not be resolved automatically.")
             monitor_sn = _prompt_monitor_sn()
@@ -2550,7 +2554,11 @@ def resolve_targets(
         if monitor_sn is None and len(device.serial_candidates) == 1:
             monitor_sn = next(iter(device.serial_candidates))
             discovered_sn = True
-        tuya_candidate = monitor_sn is None and _is_tuya_candidate(device)
+        tuya_candidate = (
+            monitor_sn is None
+            and not device.serial_candidates
+            and _is_tuya_candidate(device)
+        )
         if monitor_sn is None and not tuya_candidate:
             print("Monitor SN could not be resolved automatically.")
             monitor_sn = _prompt_monitor_sn()
@@ -4924,7 +4932,8 @@ def main() -> int:
         try:
             if discovery.get("transport_kind") == "tuya_oem_candidate":
                 document = capture_tuya_candidate(capture_args, host, discovery)
-                print("Protocol detected: tuya-lan (experimental OEM transport)")
+                evidence = document["metadata"]["protocol_validation_status"]
+                print(f"Tuya/ThingClips candidate: {evidence}")
             else:
                 document = capture(capture_args, host, sn, discovery)
         except (KeyboardInterrupt, EOFError):
