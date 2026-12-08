@@ -38,6 +38,27 @@ class TuyaDiagnosticTests(unittest.TestCase):
         self.assertEqual(metadata["transport_kind"], "tuya_oem_candidate")
         self.assertTrue(metadata["tuya_tcp_6668"])
 
+    def test_ambiguous_monitor_identity_requires_resolution_even_with_tuya_port(self) -> None:
+        device = TOOL.DiscoveryDevice(host="192.0.2.10")
+        device.serial_candidates.update((111, 222))
+        device.tuya_6668_open = True
+        stats = dict.fromkeys((
+            "udp_devices", "tcp_candidates", "http_candidates", "tuya_udp_devices",
+            "tuya_tcp_candidates", "identified_candidates", "networks_scanned",
+        ), 0)
+        for host in (device.host, None):
+            with (
+                self.subTest(host=host),
+                mock.patch.object(TOOL, "discover_candidates", return_value=([], stats)),
+                mock.patch("builtins.input", return_value=device.host),
+                mock.patch.object(TOOL, "resolve_single_host_identity", return_value=device),
+                mock.patch.object(TOOL, "_prompt_monitor_sn", return_value=222) as prompt,
+            ):
+                targets, _ = TOOL.resolve_targets(SimpleNamespace(host=host, serial=None))
+                prompt.assert_called_once()
+                self.assertEqual(targets[0][1], 222)
+                self.assertNotIn("transport_kind", targets[0][2])
+
     def test_confirmed_tuya_capture_is_partial_success_not_failure(self) -> None:
         args = SimpleNamespace(
             tcp_scan_timeout=0.2,

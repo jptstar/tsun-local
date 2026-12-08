@@ -186,9 +186,9 @@ def _verified_tsun_capture(diagnostic: dict[str, Any]) -> bool:
     if metadata.get("protocol_validation_status") != "validated":
         return False
     if not (
-        isinstance(summary.get("successful_block_reads"), int)
+        type(summary.get("successful_block_reads")) is int
         and summary["successful_block_reads"] > 0
-        and isinstance(summary.get("unique_raw_registers"), int)
+        and type(summary.get("unique_raw_registers")) is int
         and summary["unique_raw_registers"] > 0
     ):
         return False
@@ -212,7 +212,9 @@ def _diagnostic_rated_power(diagnostic: dict[str, Any]) -> int | None:
         value = measurements.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
-        rounded = int(round(float(value)))
+        if not 0 < value < 20001:
+            continue
+        rounded = round(value)
         if 1 <= rounded <= 20000:
             return rounded
     return None
@@ -277,6 +279,14 @@ def associate_declared_models(
     because evidence is incomplete.
     """
     remaining = _expanded_declared_models(declared_devices)
+    for diagnostic in diagnostics:
+        metadata = diagnostic.get("metadata")
+        if isinstance(metadata, dict):
+            previous = metadata.get("model_assignment")
+            if isinstance(previous, dict) and previous.get("source") == "declared_inventory":
+                metadata.pop("model_assignment")
+                metadata["model_supplied_by_user"] = None
+
     if not diagnostics or not remaining or len(remaining) > len(diagnostics):
         return {}
 
@@ -297,25 +307,20 @@ def associate_declared_models(
             unresolved.discard(index)
             assignments[index] = model
 
-    progress = True
-    while progress and remaining:
-        progress = False
-        for index in sorted(tuple(unresolved)):
-            rated = _diagnostic_rated_power(diagnostics[index])
-            if rated is None:
-                continue
-            candidates: dict[str, str] = {}
-            for model in remaining:
-                if _model_nominal_power(model) == rated:
-                    candidates.setdefault(model.casefold(), model)
-            if len(candidates) != 1:
-                continue
-            model = next(iter(candidates.values()))
+    captures_by_power: dict[int, list[int]] = {}
+    for index in sorted(unresolved):
+        rated = _diagnostic_rated_power(diagnostics[index])
+        if rated is not None:
+            captures_by_power.setdefault(rated, []).append(index)
+
+    for rated, indices in captures_by_power.items():
+        candidates = [model for model in remaining if _model_nominal_power(model) == rated]
+        if len(indices) > len(candidates) or len({model.casefold() for model in candidates}) != 1:
+            continue
+        model = candidates[0]
+        for index in indices:
             _annotate_model(diagnostics[index], model, "rated_power_match")
-            _pop_model(remaining, model)
-            unresolved.remove(index)
             assignments[index] = model
-            progress = True
 
     return assignments
 
@@ -330,10 +335,17 @@ def annotate_report_files(
     if not path_list or not device_list:
         return {}
     diagnostics = [load_diagnostic(path) for path in path_list]
+    previous_metadata = [
+        dict(doc["metadata"]) if isinstance(doc.get("metadata"), dict) else None
+        for doc in diagnostics
+    ]
     assignments = associate_declared_models(diagnostics, device_list)
     result: dict[Path, str] = {}
-    for index, model in assignments.items():
-        path = path_list[index]
+    for index, path in enumerate(path_list):
+        if index in assignments:
+            result[path] = assignments[index]
+        if diagnostics[index].get("metadata") == previous_metadata[index]:
+            continue
         diagnostic = validate_diagnostic(diagnostics[index])
         encoded = (json.dumps(diagnostic, ensure_ascii=False, indent=2) + "\n").encode(
             "utf-8"
@@ -353,7 +365,6 @@ def annotate_report_files(
                 temporary.unlink()
             except FileNotFoundError:
                 pass
-        result[path] = model
     return result
 
 

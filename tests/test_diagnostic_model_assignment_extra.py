@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
+import tempfile
 import sys
 import unittest
 
@@ -97,6 +99,44 @@ class ExtraCandidateModelAssignmentTests(unittest.TestCase):
             ),
             {},
         )
+
+    def test_surplus_same_power_reports_stay_unassigned_in_any_order(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / f"{index}.json" for index in range(3)]
+            devices = [{"model": "TSOL-MS800"}, {"model": "TSOL-MX450"}]
+            for order in (paths, list(reversed(paths))):
+                for path, watts in zip(paths, (800, 450, 800)):
+                    path.write_text(json.dumps(tsun_capture(watts)), encoding="utf-8")
+                self.assertEqual(assignment.annotate_report_files(order, devices), {paths[1]: "TSOL-MX450"})
+                for path in (paths[0], paths[2]):
+                    self.assertIsNone(assignment.load_diagnostic(path)["metadata"]["model_supplied_by_user"])
+
+    def test_retry_retracts_a_previous_automatic_match_after_batch_grows(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / f"{index}.json" for index in range(2)]
+            for path in paths:
+                path.write_text(json.dumps(tsun_capture(800)), encoding="utf-8")
+            devices = [{"model": "TSOL-MS800"}]
+            self.assertEqual(assignment.annotate_report_files(paths[:1], devices), {paths[0]: "TSOL-MS800"})
+            self.assertEqual(assignment.annotate_report_files(paths, devices), {})
+            for path in paths:
+                metadata = assignment.load_diagnostic(path)["metadata"]
+                self.assertIsNone(metadata["model_supplied_by_user"])
+                self.assertNotIn("model_assignment", metadata)
+
+    def test_malformed_numeric_evidence_cannot_confirm_identity(self) -> None:
+        for key in ("successful_block_reads", "unique_raw_registers"):
+            with self.subTest(key=key):
+                diagnostic = tsun_capture(500)
+                diagnostic["capture_summary"][key] = True
+                self.assertEqual(assignment.associate_declared_models(
+                    [diagnostic], [{"model": "TSOL-MX500"}]
+                ), {})
+        for value in (float("nan"), float("inf"), 10 ** 400):
+            with self.subTest(value=value):
+                self.assertEqual(assignment.associate_declared_models(
+                    [tsun_capture(value)], [{"model": "TSOL-MX500"}]
+                ), {})
 
     def test_real_gen4_mx500_variant_is_matched_by_power(self) -> None:
         diagnostic = tsun_capture(500, "1097")

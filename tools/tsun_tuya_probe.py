@@ -132,7 +132,7 @@ def _extract_dps(status: Any) -> dict[str, Any] | None:
         if not key_text or len(key_text) > 32:
             continue
         result[key_text] = _sanitize_dps_value(value)
-    return result
+    return result or None
 
 
 def _safe_error_record(result: Any = None, exc: BaseException | None = None) -> dict[str, Any]:
