@@ -133,7 +133,7 @@ class MetadataTests(unittest.TestCase):
         if "-beta." in version:
             # Beta package metadata may advance while public documentation keeps
             # advertising the current stable release to normal HACS users.
-            self.assertNotIn(f"<strong>{version}</strong>", root_readme)
+            self.assertNotIn(f"**TSUN Local {version}**", root_readme)
             self.assertNotIn("-beta.", root_readme)
             for name in localized:
                 self.assertNotIn(
@@ -141,7 +141,7 @@ class MetadataTests(unittest.TestCase):
                     (ROOT / "docs" / name).read_text(encoding="utf-8"),
                 )
         else:
-            self.assertIn(f"<strong>{version}</strong>", root_readme)
+            self.assertIn(f"**TSUN Local {version}**", root_readme)
             documentation_series = ".".join(version.split(".")[:2])
             version_pattern = re.compile(rf"\b{re.escape(documentation_series)}\.\d+\b")
             for name in localized:

@@ -115,9 +115,7 @@ permalink: /test-your-inverter.html
 <main class="wrap">
   <section>
     <h2>Your model may already be compatible</h2>
-    <p class="intro"><strong>TSUN Local</strong> detects the local protocol used by the inverter and logger. The validated families include 1511, 02B0 and 1097 / GEN4.</p>
-    <p class="intro">The diagnostic can also detect Tuya LAN devices. A response on TCP port 6668 indicates a reachable device. Reading TSUN telemetry over Tuya LAN and identifying a compatible inverter model both require further evidence. Tuya devices are detected for diagnostics only; TSUN Local provides no Tuya support.</p>
-    <p class="intro"><strong>Logger firmware warning:</strong> a recent GEN4 / 1097 logger firmware can disable local TCP port 8899. If the diagnostic reports no protocol on a GEN4 logger, check the logger firmware before assuming the model is unsupported.</p>
+    <p class="intro"><strong>TSUN Local 1.6.0</strong> detects supported local protocol families, not only a fixed list of commercial model names. The validated families include 1511, 02B0 and 1097 / GEN4.</p>
     <div class="callout"><strong>✅ An unlisted model does not mean an unsupported model.</strong>If your inverter exposes a supported local protocol, automatic discovery may already be enough.</div>
   </section>
 

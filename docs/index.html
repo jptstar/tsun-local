@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TSUN Local — Open-source TSUN Microinverters in Home Assistant</title>
-  <meta name="description" content="Open-source, local and read-only Home Assistant integration for TSUN microinverters including TSOL-MS300, TSOL-MX450, TSOL-MX3000D and Sunology PLAY2 variants. See diagnostic evidence for Sunology GO and TSOL-MS800 Balcony. Install with HACS, no cloud or proxy.">
+  <meta name="description" content="Open-source, local and read-only Home Assistant integration for TSUN microinverters including TSOL-MS300, TSOL-MX450, TSOL-MX3000D, Sunology PLAY2 and field-tested Sunology GO / TSOL-MS800 Balcony with clear-text alarms. Install with HACS, no cloud or proxy.">
   <meta name="keywords" content="TSUN Local, TSUN Home Assistant, TSUN microinverter, Home Assistant TSUN integration, open source, GitHub, HACS, TSOL-MS300, TSOL-MX450, TSOL-MX3000D, TSOL-MP3000, TSOL-MX500, TSOL-MS800, TSOL-MS2000, Sunology PLAY2, Sunology Play 2, Sunology GO, TSOL-MS800 Balcony, local solar monitoring, 1511, 02B0, 1097">
   <meta name="author" content="Jean-Philippe TESTART (jptstar)">
   <meta name="robots" content="index,follow,max-image-preview:large">
@@ -146,7 +146,7 @@
         <p class="eyebrow">TSUN microinverter integration · Home Assistant</p>
         <h1>TSUN microinverters in Home Assistant — local monitoring with TSUN Local</h1>
         <p class="slogan">Your inverter. Your network. Your data.</p>
-        <p class="lead">Plug-and-play local monitoring for compatible TSUN microinverters and <strong>Sunology PLAY2</strong> directly inside Home Assistant. The compatibility list also covers early Sunology GO and MS800 Balcony diagnostics.</p>
+        <p class="lead">Plug-and-play local monitoring for compatible TSUN microinverters, <strong>Sunology PLAY2</strong> and field-tested Sunology GO hardware, directly inside Home Assistant.</p>
         <p class="strap">Automatic discovery · Local · Read-only · No cloud · No proxy</p>
         <div class="actions">
           <a class="hacs-badge" href="https://my.home-assistant.io/redirect/hacs_repository/?owner=jptstar&amp;repository=tsun-local&amp;category=integration"><img alt="Add TSUN Local to HACS" src="https://my.home-assistant.io/badges/hacs_repository.svg"></a>
@@ -188,7 +188,7 @@
 
   <section id="compatibility">
     <h2>Compatibility</h2>
-    <p class="intro">TSUN Local support is organized by inverter family and local protocol. TSOL-MX3000D is validated in Home Assistant on GEN4 / 1097 with all telemetry values confirmed by its owner. The MX450 owner confirmed Home Assistant operation on 02B0. Both Sunology PLAY2 generations have been tested in Home Assistant.</p>
+    <p class="intro">TSUN Local support is organized by inverter family and local protocol. TSOL-MX3000D is validated in Home Assistant on GEN4 / 1097 with all telemetry values confirmed by its owner. TSOL-MX450 is now also validated by its Home Assistant user. Earlier connection interruptions were traced to Wi-Fi rather than protocol incompatibility.</p>
     <p class="intro"><strong>Not verified yet:</strong> TSOL-MS600 and TSOL-MS400 are not listed as verified because the community reports contain no valid capture for them. <strong>Tuya LAN</strong> devices are detected for diagnostics only; no Tuya support is provided. <strong>Warning:</strong> a recent GEN4 / 1097 logger firmware can disable local TCP port 8899, so update the logger with caution.</p>
     <div class="compat-callout">
       <strong>✅ Your microinverter may already be compatible — even if it is not listed below.</strong>
@@ -221,9 +221,10 @@
         <div class="tested-list">
           <a class="tested-device" href="tsol-ms300-home-assistant.html"><span><strong>TSOL-MS300</strong><span class="tested-brand">TSUN</span></span><span class="tested-link" aria-hidden="true">→</span></a>
           <a class="tested-device" href="tsol-mx450-home-assistant.html"><span><strong>TSOL-MX450</strong><span class="tested-brand">TSUN · Home Assistant validated</span></span><span class="tested-link" aria-hidden="true">→</span></a>
+          <a class="tested-device" href="tsol-mx500-home-assistant.html"><span><strong>TSOL-MX500</strong><span class="tested-brand">TSUN</span></span><span class="tested-link" aria-hidden="true">→</span></a>
           <a class="tested-device" href="tsol-ms800-home-assistant.html"><span><strong>TSOL-MS800</strong><span class="tested-brand">TSUN · Home Assistant validated</span></span><span class="tested-link" aria-hidden="true">→</span></a>
           <a class="tested-device" href="tsol-ms2000-home-assistant.html"><span><strong>TSOL-MS2000</strong><span class="tested-brand">TSUN</span></span><span class="tested-link" aria-hidden="true">→</span></a>
-          <a class="tested-device" href="sunology-go-home-assistant.html"><span><strong>Sunology GO</strong><span class="tested-brand">Probable GO model · 02B0 diagnostic</span></span><span class="tested-link" aria-hidden="true">→</span></a>
+          <a class="tested-device" href="sunology-go-home-assistant.html"><span><strong>Sunology GO</strong><span class="tested-brand">02B0 field evidence · HA confirmation pending</span></span><span class="tested-link" aria-hidden="true">→</span></a>
           <a class="tested-device" href="tsol-ms800-balcony-home-assistant.html"><span><strong>TSOL-MS800 Balcony</strong><span class="tested-brand">02B0 field evidence · HA stability pending</span></span><span class="tested-link" aria-hidden="true">→</span></a>
           <a class="tested-device" href="sunology-play2.html"><span><strong>PLAY2</strong><span class="tested-brand">Sunology</span></span><span class="tested-link" aria-hidden="true">→</span></a>
         </div>
@@ -239,9 +240,9 @@
         </div>
         <span class="tested-label">Tested microinverters</span>
         <div class="tested-list">
-          <a class="tested-device" href="sunology-play2.html"><span><strong>PLAY2</strong><span class="tested-brand">Sunology · GEN4 · Home Assistant validated</span></span><span class="tested-link" aria-hidden="true">→</span></a>
+          <a class="tested-device" href="sunology-play2.html"><span><strong>PLAY2</strong><span class="tested-brand">Sunology · G4 variant</span></span><span class="tested-link" aria-hidden="true">→</span></a>
           <a class="tested-device" href="tsol-mx3000d-home-assistant.html"><span><strong>TSOL-MX3000D</strong><span class="tested-brand">TSUN · Home Assistant validated</span></span><span class="tested-link" aria-hidden="true">→</span></a>
-          <a class="tested-device" href="tsol-mx500-home-assistant.html"><span><strong>TSOL-MX500</strong><span class="tested-brand">TSUN · GEN4 / 1097 read confirmed</span></span><span class="tested-link" aria-hidden="true">→</span></a>
+                  <a class="tested-device" href="tsol-mx500-home-assistant.html"><span><strong>TSOL-MX500</strong><span class="tested-brand">TSUN · 1097 read confirmed</span></span><span class="tested-link" aria-hidden="true">→</span></a>
         </div>
       </div>
     </div>
@@ -260,7 +261,7 @@ Stable code preserved for diagnosis</div>
     </div>
     <div class="grid">
       <div class="card"><strong>1511</strong><span class="muted">224 catalogue positions.</span></div>
-      <div class="card"><strong>02B0</strong><span class="muted">64 catalogue positions, including MS300, MS800, MS2000, MX450 and Sunology PLAY2 paths.</span></div>
+      <div class="card"><strong>02B0</strong><span class="muted">64 catalogue positions, including validated MS300, MX500, MS800, MS2000 and Sunology PLAY2 paths.</span></div>
       <div class="card"><strong>1097</strong><span class="muted">64 catalogue positions on validated GEN4 / 1097 paths, including PLAY2, TSOL-MX3000D and TSOL-MX500.</span></div>
     </div>
   </section>
@@ -304,7 +305,7 @@ Stable code preserved for diagnosis</div>
       <span><a href="https://github.com/s-allius/tsun-gen3-proxy"><strong>Stefan Allius · tsun-gen3-proxy</strong></a> — public GEN3 / 1097 protocol research and country/profile references used during protocol validation.</span>
       <span><a href="https://github.com/TheSmartGerman"><strong>@TheSmartGerman</strong></a> — real-device testing that revealed the additional 1097 protocol family.</span>
       <span><a href="https://github.com/dca31"><strong>@dca31</strong></a> — independent Sunology PLAY2 validation through the normal TSUN Local Home Assistant flow.</span>
-      <span><a href="https://github.com/phildeg31"><strong>@phildeg31</strong></a> — real-hardware Sunology PLAY2 GEN4 / 1097 diagnostics and a successful follow-up restart in <a href="https://github.com/jptstar/tsun-local/issues/73#issuecomment-5661783858">issue #73</a>.</span>
+      <span><a href="https://github.com/phildeg31"><strong>@phildeg31</strong></a> — real-hardware Sunology PLAY2 GEN4 / 1097 diagnostics and ongoing stability validation.</span>
       <span><strong>@nxenara</strong> — repeated read-only TSOL-MS300 hardware dumps confirming the validated 02B0 / GEN3 path, 300 W rated power and one PV input.</span>
       <span><strong>phklrz (Philippe K.)</strong> — TSOL-MX450 / 02B0 diagnostics, subsequently validated in Home Assistant; past connection problems were attributed to Wi-Fi.</span>
       <span><strong>Valentin Fleuret</strong> — two complete TSOL-MX3000D GEN4 / 1097 diagnostics confirming six PV inputs and firmware V3.2.68; the device owner confirms TSUN Local works in Home Assistant with all telemetry available.</span>
