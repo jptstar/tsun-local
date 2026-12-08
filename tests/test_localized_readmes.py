@@ -28,67 +28,29 @@ VERSION_PATTERN = re.compile(
 
 class LocalizedReadmeTests(unittest.TestCase):
     def test_all_localized_readmes_follow_compact_current_structure(self) -> None:
-        for filename in FILES:
-            text = (ROOT / "docs" / filename).read_text(encoding="utf-8")
-            self.assertRegex(text, VERSION_PATTERN, filename)
-            self.assertEqual(text.count("| **1511** | TITAN |"), 1, filename)
-            self.assertEqual(text.count("| **02B0** | GEN3 / GEN3 PLUS |"), 1, filename)
-            self.assertEqual(text.count("| **1097** | GEN4 |"), 1, filename)
-            self.assertIn("Sunology PLAY2", text, filename)
-            self.assertIn("**Sunology PLAY2**<br>**TSOL-MS300**<br>**TSOL-MS800**<br>**TSOL-MS2000**<br>**TSOL-MX450**<br>**TSOL-MX500**", text, filename)
-            self.assertIn("**Sunology PLAY2 (GEN4)**<br>**TSOL-MX3000D**", text, filename)
-            self.assertIn("tsol-mx500-home-assistant.html", text, filename)
-            self.assertIn("tsol-ms300-home-assistant.html", text, filename)
-            self.assertIn("tsol-mx450-home-assistant.html", text, filename)
-            self.assertIn("tsol-mx3000d-home-assistant.html", text, filename)
-            self.assertIn("sunology-go-home-assistant.html", text, filename)
-            self.assertIn("tsol-ms800-balcony-home-assistant.html", text, filename)
-            self.assertIn("Valentin Fleuret", text, filename)
-            self.assertNotIn("**TSOL-MX3000D** (observed)", text, filename)
-            self.assertIn("phklrz", text, filename)
-            self.assertNotIn("**TSOL-MX450** (observed)", text, filename)
-            self.assertIn("LSW5_SSL_02B0_1.05", text, filename)
-            self.assertIn("tsol-ms800-home-assistant.html", text, filename)
-            self.assertIn("tsol-ms2000-home-assistant.html", text, filename)
-            likely_02b0 = next(line for line in text.splitlines() if line.startswith("- **02B0"))
-            self.assertNotIn("`TSOL-MX450`", likely_02b0, filename)
-            self.assertNotIn("`TSOL-MS800`", likely_02b0, filename)
-            self.assertNotIn("`TSOL-MS2000`", likely_02b0, filename)
-            likely_1097 = next(line for line in text.splitlines() if line.startswith("- **1097"))
-            self.assertNotIn("`TSOL-MX3000D`", likely_1097, filename)
-            self.assertIn("MP3000_FIELD_VALIDATION.md", text, filename)
-            self.assertIn("HARDWARE_DUMP.md", text, filename)
-            self.assertIn("PLAY2_LOCAL_RESEARCH.md", text, filename)
-            self.assertIn("ha-solarman", text, filename)
-            self.assertIn("dca31", text, filename)
-            self.assertIn("paloindici", text, filename)
+        for path in (ROOT / "README.md", *(ROOT / "docs" / name for name in FILES)):
+            text = path.read_text(encoding="utf-8")
+            self.assertRegex(text, VERSION_PATTERN, path.name)
+            for url in ("test-your-inverter.html", "entities.html", "contributors.html",
+                        "/blob/main/LICENSE", "redirect/hacs_repository/"):
+                self.assertEqual(text.count(url), 1, (path.name, url))
+            self.assertIn("Jean-Philippe TESTART", text)
+            self.assertLess(text.index("| 1511"), text.index("test-your-inverter.html"))
 
-
-    def test_github_and_hacs_readme_compatibility_lists_are_vertical_and_sorted(self) -> None:
-        # HACS displays the repository README, so validate it alongside every translation.
+    def test_confirmed_and_diagnostic_models_by_protocol(self) -> None:
         expected = {
-            "1511": ["**TSOL-MP3000**"],
-            "02B0": [
-                "**Sunology PLAY2**",
-                "**TSOL-MS300**",
-                "**TSOL-MS800**",
-                "**TSOL-MS2000**",
-                "**TSOL-MX450**",
-                "**TSOL-MX500**",
-                "**Sunology GO** 🧪",
-                "**TSOL-MS800 Balcony** 🧪",
-            ],
-            "1097": ["**Sunology PLAY2 (GEN4)**", "**TSOL-MX3000D**"],
+            "1511": ("TSOL-MP3000", "—"),
+            "02B0": ("Sunology PLAY2, TSOL-MS800, TSOL-MS2000, TSOL-MX450, TSOL-MX500",
+                     "TSOL-MS300, Sunology GO¹, TSOL-MS800 Balcony"),
+            "1097": ("Sunology PLAY2 (GEN4), TSOL-MX3000D", "—"),
         }
-        for path in (ROOT / "README.md", *(ROOT / "docs" / filename for filename in FILES)):
-            content = path.read_text(encoding="utf-8")
+        for path in (ROOT / "README.md", *(ROOT / "docs" / name for name in FILES)):
+            lines = path.read_text(encoding="utf-8").splitlines()
             for protocol, models in expected.items():
-                matching = [line for line in content.splitlines() if line.startswith(f"| **{protocol}** |")]
-                self.assertEqual(len(matching), 1, (path.name, protocol))
-                columns = [part.strip() for part in matching[0].split("|")]
-                self.assertEqual(len(columns), 6, (path.name, protocol))
-                self.assertEqual(columns[3].split("<br>"), models, (path.name, protocol))
-                self.assertTrue(columns[4].startswith("✅"), (path.name, protocol))
+                rows = [line for line in lines if line.startswith(f"| {protocol} ·")]
+                self.assertEqual(len(rows), 1, (path.name, protocol))
+                self.assertEqual(tuple(item.strip() for item in rows[0].split("|")[2:4]),
+                                 models, (path.name, protocol))
 
     def test_verbose_play2_transport_details_live_outside_readmes(self) -> None:
         for filename in FILES:
@@ -109,7 +71,7 @@ class LocalizedReadmeTests(unittest.TestCase):
         )
         for filename in FILES:
             text = (ROOT / "docs" / filename).read_text(encoding="utf-8")
-            compact = text.split("\n---\n", 2)[1].lower()
+            compact = text.lower()
             for phrase in candidate_words:
                 self.assertNotIn(phrase.lower(), compact, filename)
 
