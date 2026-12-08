@@ -26,21 +26,21 @@
 </p>
 
 <p align="center">
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=jptstar&repository=tsun-local&category=integration"><img alt="Installeren met HACS" src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Installeren%20met%20HACS-41BDF5?style=for-the-badge"></a>
-  <a href="https://jptstar.github.io/tsun-local/"><img alt="Projectwebsite" src="https://img.shields.io/badge/%F0%9F%8C%90%20Projectwebsite-2ea44f?style=for-the-badge"></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=jptstar&repository=tsun-local&category=integration"><img alt="Add TSUN Local to HACS" src="https://my.home-assistant.io/badges/hacs_repository.svg" height="40"></a>
+  <a href="https://jptstar.github.io/tsun-local/"><img alt="Projectwebsite" src="https://raw.githubusercontent.com/jptstar/tsun-local/main/docs/badges/website-nl.svg" height="40"></a>
 </p>
 
 Volg uw zonne-opbrengst in Home Assistant, rechtstreeks vanaf uw micro-omvormer via uw eigen netwerk. **TSUN Local 1.6.3**
 
 ## ✅ Compatibiliteit
 
-| Protocol | ✅ Getest in Home Assistant | 🧪 Alleen hardwarediagnose |
+| Protocol | ✅ Gevalideerd op echte hardware | 🧪 Alleen hardwarediagnose |
 |---|---|---|
 | 1511 · TITAN | TSOL-MP3000 | — |
-| 02B0 · GEN3 / GEN3 Plus | Sunology PLAY2, TSOL-MS800, TSOL-MS2000, TSOL-MX450, TSOL-MX500 | TSOL-MS300, Sunology GO¹, TSOL-MS800 Balcony |
-| 1097 · GEN4 | Sunology PLAY2 (GEN4), TSOL-MX3000D, TSOL-MX500 | — |
+| 02B0 · GEN3 / GEN3 Plus | Sunology PLAY2<br>TSOL-MS300<br>TSOL-MS800<br>TSOL-MS2000<br>TSOL-MX450<br>TSOL-MX500 | Sunology GO¹<br>TSOL-MS800 Balcony |
+| 1097 · GEN4 | Sunology PLAY2 (GEN4)<br>TSOL-MX3000D<br>TSOL-MX500 | — |
 
-02B0-registers bevestigd. Werking in Home Assistant moet voor deze modellen nog worden bevestigd. ¹ [Sunology GO](https://jptstar.github.io/tsun-local/sunology-go-home-assistant.html) (waarschijnlijk model).
+02B0-registers bevestigd. Werking in Home Assistant moet voor deze modellen nog worden bevestigd. ¹ [Sunology GO](https://jptstar.github.io/tsun-local/sunology-go-home-assistant.html) (één rapport ingediend als „Sunology Go”: 02B0, 300 W, één PV-ingang).
 
 > ⚠️ **Let op:** recente GEN4-/1097-loggerfirmware kan de lokale TCP-poort 8899 sluiten. Werk uw logger voorzichtig bij. Tuya-apparaten worden alleen voor diagnose herkend (geen Tuya-ondersteuning).
 
@@ -50,11 +50,23 @@ Volg uw zonne-opbrengst in Home Assistant, rechtstreeks vanaf uw micro-omvormer 
 
 ## 🚀 Installeren
 
-Voeg TSUN Local toe met de knop **Installeren met HACS** hierboven, herstart Home Assistant en ga dan naar **Instellingen → Apparaten & services**.
+Voeg TSUN Local toe met de knop **Installeren via de Marketplace** hierboven, herstart Home Assistant en ga dan naar **Instellingen → Apparaten & services**.
 
-## 🔬 Een ander model testen
+## 🔬 Test uw micro-omvormer
 
-Schakel de integratie uit voor de te testen logger, voer de alleen-lezen Windows- of Python-diagnose uit en schakel de integratie daarna weer in. Met uw toestemming kunt u een geanonimiseerd rapport delen. [Test uw omvormer](https://jptstar.github.io/tsun-local/test-your-inverter.html)
+**Staat uw model er niet bij? Help de community in 3 stappen. Alleen-lezen: er wordt niets aan uw omvormer gewijzigd.**
+
+| 1️⃣ Pauzeren | 2️⃣ Uitvoeren | 3️⃣ Delen |
+|:---:|:---:|:---:|
+| Schakel de integratie uit voor de te testen logger | Voer de diagnose uit onder Windows of met Python | Schakel de integratie weer in en stuur, als u akkoord gaat, het geanonimiseerde rapport |
+
+<p align="center">
+  <a href="https://github.com/jptstar/tsun-local/releases/download/diagnostic-latest/TSUN-Local-Diagnostic.exe"><img alt="Windows" src="https://raw.githubusercontent.com/jptstar/tsun-local/main/docs/badges/windows.svg" height="40"></a>
+  <a href="https://github.com/jptstar/tsun-local/releases/download/diagnostic-latest/tsun_dump.py"><img alt="Python" src="https://raw.githubusercontent.com/jptstar/tsun-local/main/docs/badges/python.svg" height="40"></a>
+  <a href="https://jptstar.github.io/tsun-local/test-your-inverter.html"><img alt="Stap-voor-stap handleiding" src="https://raw.githubusercontent.com/jptstar/tsun-local/main/docs/badges/guide-nl.svg" height="40"></a>
+</p>
+
+> 🔒 Rapport geanonimiseerd en alleen verzonden met uw toestemming. Elk bevestigd model helpt alle TSUN-gebruikers.
 
 ---
 

@@ -26,23 +26,23 @@
 </p>
 
 <p align="center">
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=jptstar&repository=tsun-local&category=integration"><img alt="通过 HACS 安装" src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20%E9%80%9A%E8%BF%87%20HACS%20%E5%AE%89%E8%A3%85-41BDF5?style=for-the-badge"></a>
-  <a href="https://jptstar.github.io/tsun-local/"><img alt="项目网站" src="https://img.shields.io/badge/%F0%9F%8C%90%20%E9%A1%B9%E7%9B%AE%E7%BD%91%E7%AB%99-2ea44f?style=for-the-badge"></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=jptstar&repository=tsun-local&category=integration"><img alt="Add TSUN Local to HACS" src="https://my.home-assistant.io/badges/hacs_repository.svg" height="40"></a>
+  <a href="https://jptstar.github.io/tsun-local/"><img alt="项目网站" src="https://raw.githubusercontent.com/jptstar/tsun-local/main/docs/badges/website-zh.svg" height="40"></a>
 </p>
 
 在 Home Assistant 中查看您的太阳能发电情况，数据直接通过您自己的网络从微型逆变器获取。 **TSUN Local 1.6.3**
 
 ## ✅ 兼容性
 
-| 协议 | ✅ 已在 Home Assistant 中测试 | 🧪 仅硬件诊断 |
+| 协议 | ✅ 已在真实硬件上验证 | 🧪 仅硬件诊断 |
 |---|---|---|
 | 1511 · TITAN | TSOL-MP3000 | — |
-| 02B0 · GEN3 / GEN3 Plus | Sunology PLAY2, TSOL-MS800, TSOL-MS2000, TSOL-MX450, TSOL-MX500 | TSOL-MS300, Sunology GO¹, TSOL-MS800 Balcony |
-| 1097 · GEN4 | Sunology PLAY2 (GEN4), TSOL-MX3000D, TSOL-MX500 | — |
+| 02B0 · GEN3 / GEN3 Plus | Sunology PLAY2<br>TSOL-MS300<br>TSOL-MS800<br>TSOL-MS2000<br>TSOL-MX450<br>TSOL-MX500 | Sunology GO¹<br>TSOL-MS800 Balcony |
+| 1097 · GEN4 | Sunology PLAY2 (GEN4)<br>TSOL-MX3000D<br>TSOL-MX500 | — |
 
-已确认 02B0 寄存器。这些型号在 Home Assistant 中的运行仍有待确认。¹ [Sunology GO](https://jptstar.github.io/tsun-local/sunology-go-home-assistant.html)（可能的型号）。
+已确认 02B0 寄存器。这些型号在 Home Assistant 中的运行仍有待确认。¹ [Sunology GO](https://jptstar.github.io/tsun-local/sunology-go-home-assistant.html) （一份以“Sunology Go”名义提交的报告：02B0、300 W、1 路光伏输入）。
 
-> ⚠️ **提示：**较新的 GEN4 / 1097 采集器固件可能会关闭本地 TCP 端口 8899。请谨慎更新采集器。Tuya 设备仅用于诊断检测（不支持 Tuya）。
+> ⚠️ **提示**：较新的 GEN4 / 1097 采集器固件可能会关闭本地 TCP 端口 8899。请谨慎更新采集器。Tuya 设备仅用于诊断检测（不支持 Tuya）。
 
 ## 📊 您将获得
 
@@ -50,11 +50,23 @@
 
 ## 🚀 安装
 
-使用上方的 **通过 HACS 安装** 按钮添加 TSUN Local，重启 Home Assistant，然后进入 **设置 → 设备与服务**。
+使用上方的 **通过 Marketplace 安装** 按钮添加 TSUN Local，重启 Home Assistant，然后进入 **设置 → 设备与服务**。
 
-## 🔬 测试其他型号
+## 🔬 测试您的微型逆变器
 
-对要测试的采集器停用该集成，运行只读的 Windows 或 Python 诊断工具，然后重新启用。经您同意，您可以分享匿名化报告。[测试您的逆变器](https://jptstar.github.io/tsun-local/test-your-inverter.html)
+**列表里没有您的型号？只需 3 步帮助社区。全程只读：不会更改您的逆变器。**
+
+| 1️⃣ 暂停 | 2️⃣ 运行 | 3️⃣ 分享 |
+|:---:|:---:|:---:|
+| 为要测试的采集器停用集成 | 在 Windows 上或用 Python 运行诊断 | 重新启用集成，并在您同意时发送匿名报告 |
+
+<p align="center">
+  <a href="https://github.com/jptstar/tsun-local/releases/download/diagnostic-latest/TSUN-Local-Diagnostic.exe"><img alt="Windows" src="https://raw.githubusercontent.com/jptstar/tsun-local/main/docs/badges/windows.svg" height="40"></a>
+  <a href="https://github.com/jptstar/tsun-local/releases/download/diagnostic-latest/tsun_dump.py"><img alt="Python" src="https://raw.githubusercontent.com/jptstar/tsun-local/main/docs/badges/python.svg" height="40"></a>
+  <a href="https://jptstar.github.io/tsun-local/test-your-inverter.html"><img alt="分步指南" src="https://raw.githubusercontent.com/jptstar/tsun-local/main/docs/badges/guide-zh.svg" height="40"></a>
+</p>
+
+> 🔒 报告已匿名，仅在您同意后发送。每个确认的型号都会帮助所有 TSUN 用户。
 
 ---
 

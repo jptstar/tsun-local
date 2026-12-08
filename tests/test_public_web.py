@@ -35,7 +35,7 @@ class PublicWebTests(unittest.TestCase):
         index = (DOCS / "index.html").read_text(encoding="utf-8")
         if "-beta." in manifest["version"]:
             self.assertNotIn(manifest["version"], index)
-            self.assertIn("NEW IN 1.6.2", index)
+            self.assertIn("NEW IN 1.6.3", index)
         else:
             self.assertIn(manifest["version"], index)
 
@@ -113,7 +113,7 @@ class PublicWebTests(unittest.TestCase):
         self.assertIn("tsol-ms800-balcony-home-assistant.html", text)
         self.assertIn("tsol-ms2000-home-assistant.html", text)
         self.assertIn("paloindici", text)
-        self.assertIn("NEW IN 1.6.2", text)
+        self.assertIn("NEW IN 1.6.3", text)
         self.assertIn("test-your-inverter.html#windows", text)
         self.assertIn("test-your-inverter.html#python", text)
         self.assertNotIn("test-your-inverter.html#mac-linux", text)
@@ -135,6 +135,8 @@ class PublicWebTests(unittest.TestCase):
             text = _page_path(filename).read_text(encoding="utf-8")
             self.assertIn("https://my.home-assistant.io/badges/hacs_repository.svg", text, filename)
             self.assertNotRegex(text, r">(?:Add TSUN Local to HACS|Add to HACS)</a>", filename)
+            visible = re.sub(r"<(?:script|style)\b.*?</(?:script|style)>|<[^>]+>", " ", text, flags=re.S)
+            self.assertNotIn("HACS", visible, filename)
 
     def test_new_hardware_pages_use_existing_layout_and_correct_protocols(self) -> None:
         for name, protocol in (
@@ -176,7 +178,7 @@ class PublicWebTests(unittest.TestCase):
 
     def test_hardware_test_page_promotes_current_diagnostic(self) -> None:
         text = _page_path("test-your-inverter.html").read_text(encoding="utf-8")
-        self.assertIn("TSUN Local 1.6.0", text)
+        self.assertIn("TSUN Local 1.6.3", text)
         self.assertNotIn("TSUN Local 1.5.3", text)
         self.assertIn("TSUN-Local-Diagnostic.exe", text)
         self.assertIn("disable the affected TSUN Local config entry", text)

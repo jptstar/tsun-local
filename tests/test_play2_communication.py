@@ -15,7 +15,7 @@ class Play2CommunicationTests(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         entities = (ROOT / "docs/ENTITIES.md").read_text(encoding="utf-8")
         self.assertIn('Sunology PLAY2', readme)
-        self.assertIn('| 1097 · GEN4 | Sunology PLAY2 (GEN4), TSOL-MX3000D, TSOL-MX500 |', readme)
+        self.assertIn('| 1097 · GEN4 | Sunology PLAY2 (GEN4)<br>TSOL-MX3000D<br>TSOL-MX500 |', readme)
         self.assertIn('Sunology PLAY2', entities)
 
     def test_web_metadata_mentions_play2(self) -> None:

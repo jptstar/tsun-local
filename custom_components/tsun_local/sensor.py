@@ -1263,8 +1263,19 @@ class TsunSensor(CoordinatorEntity[TsunCoordinator], RestoreEntity, SensorEntity
         interval = self.coordinator.update_interval
         if self._daily_tracker.local_date == now.date():
             return
-        if self._has_daily_reading(now):
-            raw_daily, total_energy = self._current_daily_inputs()
+        tracker = self._daily_tracker
+        raw_now, total_now = self._current_daily_inputs()
+        # A frame that disagrees with the references the tracker accepted
+        # (zero-filled, replayed, stale) must never seed the new day.
+        frame_consistent = (
+            raw_now is not None
+            and (
+                tracker.total_energy is None
+                or (total_now is not None and total_now >= tracker.total_energy)
+            )
+        )
+        if self._has_daily_reading(now) and frame_consistent:
+            raw_daily, total_energy = raw_now, total_now
             self._daily_tracker.update(
                 current_date=now.date(),
                 raw_daily=raw_daily,
@@ -1278,14 +1289,25 @@ class TsunSensor(CoordinatorEntity[TsunCoordinator], RestoreEntity, SensorEntity
             <= now.timestamp() - last_poll.timestamp()
             <= interval.total_seconds()
             and self.coordinator.data.get("communication_blocks", 0) > 0
+            and frame_consistent
         ):
             raw_daily, total_energy = self._current_daily_inputs()
             self._daily_tracker.reset_for_date(
                 now.date(), raw_daily=raw_daily, total_energy=total_energy
             )
         else:
-            self._daily_tracker.update(
-                current_date=now.date(), raw_daily=None, total_energy=None, online=False
+            # No reading today. Publish 0.0 with the last known hardware
+            # references (as 1.6.2 did): an unavailable state would leave
+            # yesterday's final value as the Recorder's previous state, and a
+            # first reading of the day within 10 % of it would be recorded
+            # as a negative statistics step instead of a new cycle.
+            # Use the references the tracker itself accepted, never raw
+            # coordinator data (rejected frames or empty data would poison
+            # the first reading of the new day).
+            self._daily_tracker.reset_for_date(
+                now.date(),
+                raw_daily=self._daily_tracker.raw_daily,
+                total_energy=self._daily_tracker.total_energy,
             )
         self.async_write_ha_state()
 

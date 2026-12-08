@@ -37,6 +37,13 @@ def restored_tracking_date(value: object, fallback: date) -> date:
     return fallback
 
 
+def _would_dip_below_recorder_tolerance(previous: float | None, new: float) -> bool:
+    """True when ``new`` follows ``previous`` without Home Assistant seeing a
+    new total_increasing cycle (a drop of more than 10 %), which would book a
+    negative statistics step or lose the energy already produced today."""
+    return previous is not None and previous > 0 and new >= 0.9 * previous
+
+
 # Supported TSUN Local micro-inverters cannot physically produce 100 kWh in
 # one local day. This conservative ceiling is used only to repair clearly
 # impossible 1.6.1 states that were already contaminated by the Wh/kWh
@@ -78,6 +85,10 @@ def repair_legacy_daily_state(
 # register by more than the lifetime counter quantisation. A replayed old
 # frame keeps its large historic total and never satisfies this.
 EPOCH_TOTAL_TOLERANCE_KWH = 0.1
+
+# Consecutive coherent frames needed to accept a lifetime rebase that is not
+# a fresh epoch: a replay is a short burst, a real rebase persists.
+REBASE_CONFIRMATIONS = 4
 
 # (last candidate total, confirmations). A lone observed zero is not evidence
 # (zero-filled frames precede replays); a new epoch needs two confirmations.
@@ -144,6 +155,10 @@ class DailyEnergyTracker:
     _pending_counter_reset: EpochCandidate | None = field(
         default=None, init=False, repr=False
     )
+    # (total, raw_daily, confirmations) of a lower, non-epoch lifetime total.
+    _pending_rebase: tuple[float, float, int] | None = field(
+        default=None, init=False, repr=False
+    )
 
     def reset_for_date(
         self,
@@ -159,6 +174,7 @@ class DailyEnergyTracker:
         self.total_energy = total_energy
         self.reset_pending = True
         self._pending_counter_reset = None
+        self._pending_rebase = None
         return 0.0
 
     def restore(
@@ -236,15 +252,30 @@ class DailyEnergyTracker:
         # between yesterday and today. Use the first fresh hardware daily
         # value as a best-effort fallback rather than fabricating a split.
         if current_online and current_raw_daily is not None:
+            if _would_dip_below_recorder_tolerance(state_value, current_raw_daily):
+                # Adopting this value would follow yesterday's final state
+                # within the Recorder's 10 % dip tolerance (no new cycle
+                # detected, negative sum step). Start at 0.0 from this frame.
+                self.local_date = current_date
+                return self.reset_for_date(
+                    current_date,
+                    raw_daily=current_raw_daily,
+                    total_energy=current_total_energy,
+                )
             self.value = current_raw_daily
             self.raw_daily = current_raw_daily
             self.total_energy = current_total_energy
             self.reset_pending = False
         else:
-            self.value = None
+            # Start the new day at 0.0 (not unavailable): the Recorder keeps
+            # yesterday's final value as the previous state across an
+            # unavailable gap, so a first reading of the day within 10 % of it
+            # would be booked as a negative statistics step. The first fresh
+            # hardware daily value then replaces this placeholder.
+            self.value = 0.0
             self.raw_daily = None
             self.total_energy = None
-            self.reset_pending = False
+            self.reset_pending = True
         return self.value
 
     def update(
@@ -258,7 +289,31 @@ class DailyEnergyTracker:
         """Advance the displayed daily value without accepting false resets."""
         if current_date != self.local_date:
             # A missed midnight callback leaves no reliable midnight baseline.
-            return self.restore(
+            if (
+                online
+                and raw_daily is not None
+                and total_energy is not None
+                and self.total_energy is not None
+                and total_energy >= self.total_energy
+                and raw_daily
+                > (total_energy - self.total_energy) + EPOCH_TOTAL_TOLERANCE_KWH
+            ):
+                # The daily register claims more production than the lifetime
+                # counter gained since the last accepted frame: it is a stale
+                # or replayed register, not a fresh start: start the day at
+                # 0.0 and count only lifetime-proven progress from here on.
+                return self.reset_for_date(
+                    current_date, raw_daily=raw_daily, total_energy=total_energy
+                )
+            if (
+                online
+                and raw_daily is not None
+                and _would_dip_below_recorder_tolerance(self.value, raw_daily)
+            ):
+                return self.reset_for_date(
+                    current_date, raw_daily=raw_daily, total_energy=total_energy
+                )
+            restored = self.restore(
                 current_date=current_date,
                 state_value=None,
                 state_date=None,
@@ -268,6 +323,13 @@ class DailyEnergyTracker:
                 current_total_energy=total_energy,
                 current_online=online,
             )
+            if restored is None:
+                # No fresh reading: start at 0.0 like a normal midnight, never
+                # leave yesterday's final value as the Recorder's last state.
+                return self.reset_for_date(
+                    current_date, raw_daily=None, total_energy=None
+                )
+            return restored
 
         if not online or raw_daily is None:
             return self.value
@@ -292,12 +354,47 @@ class DailyEnergyTracker:
                     # Zero-filled, replayed or still unconfirmed frame: keep
                     # the reference (and any candidate) untouched.
                     return self.value
+                elif total_energy > raw_daily + EPOCH_TOTAL_TOLERANCE_KWH:
+                    # Lower lifetime total that is not a fresh epoch while the
+                    # daily register is higher: a replayed old frame, unless
+                    # the lower total persists and progresses (a genuine
+                    # counter rebase). Two consecutive progressing frames
+                    # confirm it; a lone frame never counts as production.
+                    pend = self._pending_rebase
+                    if (
+                        pend is not None
+                        and total_energy > pend[0]
+                        and raw_daily >= pend[1]
+                        and abs(
+                            (raw_daily - pend[1]) - (total_energy - pend[0])
+                        )
+                        <= EPOCH_TOTAL_TOLERANCE_KWH
+                    ):
+                        if pend[2] + 1 >= REBASE_CONFIRMATIONS:
+                            self._pending_rebase = None
+                            self._pending_counter_reset = None
+                            # Count only the progress since the previous
+                            # frame (both counters advanced together), then
+                            # adopt the new lifetime baseline.
+                            self.raw_daily = pend[1]
+                            self.total_energy = None
+                        else:
+                            self._pending_rebase = (
+                                total_energy,
+                                raw_daily,
+                                pend[2] + 1,
+                            )
+                            return self.value
+                    else:
+                        self._pending_rebase = (total_energy, raw_daily, 1)
+                        return self.value
                 else:
                     # The daily register progressed independently. Keep the
                     # lifetime reference so a replay cannot count the rebound.
                     self._pending_counter_reset = None
                     total_energy = None
         self._pending_counter_reset = None
+        self._pending_rebase = None
 
         if self.value is None:
             self.value = raw_daily
@@ -312,6 +409,11 @@ class DailyEnergyTracker:
             if total_energy is not None and self.total_energy is not None:
                 if total_energy >= self.total_energy:
                     delta = total_energy - self.total_energy
+                    if delta > LEGACY_DAILY_SANITY_LIMIT_KWH:
+                        # Impossible within one local day: the reference was
+                        # poisoned (e.g. a zero-filled first frame). Use the
+                        # daily register instead of crediting it.
+                        delta = None
             if delta is None and self.raw_daily is not None:
                 # A lower raw daily value is a hardware/logger reset, not
                 # a new HA day. A negative delta therefore becomes zero.

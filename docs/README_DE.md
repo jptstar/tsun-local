@@ -26,21 +26,21 @@
 </p>
 
 <p align="center">
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=jptstar&repository=tsun-local&category=integration"><img alt="Mit HACS installieren" src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Mit%20HACS%20installieren-41BDF5?style=for-the-badge"></a>
-  <a href="https://jptstar.github.io/tsun-local/"><img alt="Projektwebsite" src="https://img.shields.io/badge/%F0%9F%8C%90%20Projektwebsite-2ea44f?style=for-the-badge"></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=jptstar&repository=tsun-local&category=integration"><img alt="Add TSUN Local to HACS" src="https://my.home-assistant.io/badges/hacs_repository.svg" height="40"></a>
+  <a href="https://jptstar.github.io/tsun-local/"><img alt="Projektwebsite" src="https://raw.githubusercontent.com/jptstar/tsun-local/main/docs/badges/website-de.svg" height="40"></a>
 </p>
 
 Verfolgen Sie Ihre Solarproduktion in Home Assistant, direkt von Ihrem Mikrowechselrichter über Ihr eigenes Netzwerk. **TSUN Local 1.6.3**
 
 ## ✅ Kompatibilität
 
-| Protokoll | ✅ In Home Assistant getestet | 🧪 Nur Hardware-Diagnose |
+| Protokoll | ✅ Auf echter Hardware validiert | 🧪 Nur Hardware-Diagnose |
 |---|---|---|
 | 1511 · TITAN | TSOL-MP3000 | — |
-| 02B0 · GEN3 / GEN3 Plus | Sunology PLAY2, TSOL-MS800, TSOL-MS2000, TSOL-MX450, TSOL-MX500 | TSOL-MS300, Sunology GO¹, TSOL-MS800 Balcony |
-| 1097 · GEN4 | Sunology PLAY2 (GEN4), TSOL-MX3000D, TSOL-MX500 | — |
+| 02B0 · GEN3 / GEN3 Plus | Sunology PLAY2<br>TSOL-MS300<br>TSOL-MS800<br>TSOL-MS2000<br>TSOL-MX450<br>TSOL-MX500 | Sunology GO¹<br>TSOL-MS800 Balcony |
+| 1097 · GEN4 | Sunology PLAY2 (GEN4)<br>TSOL-MX3000D<br>TSOL-MX500 | — |
 
-02B0-Register bestätigt. Der Betrieb in Home Assistant muss für diese Modelle noch bestätigt werden. ¹ [Sunology GO](https://jptstar.github.io/tsun-local/sunology-go-home-assistant.html) (wahrscheinliches Modell).
+02B0-Register bestätigt. Der Betrieb in Home Assistant muss für diese Modelle noch bestätigt werden. ¹ [Sunology GO](https://jptstar.github.io/tsun-local/sunology-go-home-assistant.html) (ein als „Sunology Go“ eingereichter Bericht: 02B0, 300 W, ein PV-Eingang).
 
 > ⚠️ **Hinweis:** Eine neuere GEN4-/1097-Logger-Firmware kann den lokalen TCP-Port 8899 schließen. Aktualisieren Sie Ihren Logger mit Vorsicht. Tuya-Geräte werden nur für die Diagnose erkannt (keine Tuya-Unterstützung).
 
@@ -50,11 +50,23 @@ Verfolgen Sie Ihre Solarproduktion in Home Assistant, direkt von Ihrem Mikrowech
 
 ## 🚀 Installation
 
-Fügen Sie TSUN Local über die Schaltfläche **Mit HACS installieren** oben hinzu, starten Sie Home Assistant neu und gehen Sie dann zu **Einstellungen → Geräte & Dienste**.
+Fügen Sie TSUN Local über die Schaltfläche **Über den Marketplace installieren** oben hinzu, starten Sie Home Assistant neu und gehen Sie dann zu **Einstellungen → Geräte & Dienste**.
 
-## 🔬 Ein anderes Modell testen
+## 🔬 Testen Sie Ihren Mikrowechselrichter
 
-Deaktivieren Sie die Integration für den zu testenden Logger, führen Sie die schreibgeschützte Windows- oder Python-Diagnose aus und aktivieren Sie die Integration danach wieder. Mit Ihrer Zustimmung können Sie einen anonymisierten Bericht teilen. [Wechselrichter testen](https://jptstar.github.io/tsun-local/test-your-inverter.html)
+**Ihr Modell fehlt in der Liste? Helfen Sie der Community in 3 Schritten. Nur lesend: Am Wechselrichter wird nichts geändert.**
+
+| 1️⃣ Pausieren | 2️⃣ Starten | 3️⃣ Teilen |
+|:---:|:---:|:---:|
+| Deaktivieren Sie die Integration für den zu testenden Logger | Starten Sie die Diagnose unter Windows oder mit Python | Aktivieren Sie die Integration wieder und senden Sie den anonymisierten Bericht, wenn Sie zustimmen |
+
+<p align="center">
+  <a href="https://github.com/jptstar/tsun-local/releases/download/diagnostic-latest/TSUN-Local-Diagnostic.exe"><img alt="Windows" src="https://raw.githubusercontent.com/jptstar/tsun-local/main/docs/badges/windows.svg" height="40"></a>
+  <a href="https://github.com/jptstar/tsun-local/releases/download/diagnostic-latest/tsun_dump.py"><img alt="Python" src="https://raw.githubusercontent.com/jptstar/tsun-local/main/docs/badges/python.svg" height="40"></a>
+  <a href="https://jptstar.github.io/tsun-local/test-your-inverter.html"><img alt="Schritt-für-Schritt-Anleitung" src="https://raw.githubusercontent.com/jptstar/tsun-local/main/docs/badges/guide-de.svg" height="40"></a>
+</p>
+
+> 🔒 Der Bericht ist anonymisiert und wird nur mit Ihrer Zustimmung gesendet. Jedes bestätigte Modell hilft allen TSUN-Nutzern.
 
 ---
 

@@ -26,15 +26,21 @@ VERSION_PATTERN = re.compile(rf"\*\*TSUN Local {re.escape(PUBLIC_STABLE_VERSION)
 ALL_PATHS = (ROOT / "README.md", *(ROOT / "docs" / name for name in FILES))
 LANG_BLOCK = re.compile(r'<p align="center">\n(?:  <a href="[^"]*README[^"]*">[^<]+</a>[ ·]*\n){8}</p>')
 ICON_LINE = '<img src="https://raw.githubusercontent.com/jptstar/tsun-local/main/custom_components/tsun_local/brand/icon%402x.png" width="140" alt="TSUN Local">'
-LOCALIZED_BUTTON = re.compile(r'img\.shields\.io/badge/[^"]*style=for-the-badge')
+LOCALIZED_BUTTON = re.compile(r'raw\.githubusercontent\.com/jptstar/tsun-local/main/docs/badges/[a-z-]+\.svg')
 
 
 def table_rows(text: str) -> list[list[str]]:
-    return [
-        [cell.strip() for cell in line.strip().strip("|").split("|")]
-        for line in text.splitlines()
-        if line.startswith("| ") and "---" not in line
-    ]
+    """Rows of the first (compatibility) table only."""
+    rows: list[list[str]] = []
+    started = False
+    for line in text.splitlines():
+        if line.startswith("|"):
+            started = True
+            if "---" not in line:
+                rows.append([cell.strip() for cell in line.strip().strip("|").split("|")])
+        elif started:
+            break
+    return rows
 
 
 def static_badges(text: str) -> list[str]:
@@ -53,7 +59,11 @@ class LocalizedReadmeTests(unittest.TestCase):
             self.assertEqual(LANG_BLOCK.findall(text), LANG_BLOCK.findall(ROOT_README), path.name)
             self.assertEqual(text.count("README_"), 7, path.name)
             self.assertEqual(static_badges(text), static_badges(ROOT_README), path.name)
-            self.assertEqual(len(LOCALIZED_BUTTON.findall(text)), 2, path.name)
+            self.assertEqual(len(LOCALIZED_BUTTON.findall(text)), 4, path.name)
+            for badge in LOCALIZED_BUTTON.findall(text):
+                self.assertTrue((ROOT / 'docs' / 'badges' / badge.rsplit('/', 1)[1]).is_file(), (path.name, badge))
+            self.assertIn('src="https://my.home-assistant.io/badges/hacs_repository.svg"', text, path.name)
+            self.assertIn('alt="Add TSUN Local to HACS"', text, path.name)
             self.assertIn("redirect/hacs_repository/", text, path.name)
             self.assertIn("https://jptstar.github.io/tsun-local/", text, path.name)
             for url in ("test-your-inverter.html", "entities.html", "contributors.html",
@@ -62,6 +72,8 @@ class LocalizedReadmeTests(unittest.TestCase):
             self.assertIn("Jean-Philippe TESTART", text)
             self.assertEqual(len(re.findall(r"^## ", text, re.M)), 4, path.name)
             self.assertEqual(text.count("> ⚠️"), 1, path.name)
+            self.assertIn("releases/download/diagnostic-latest/TSUN-Local-Diagnostic.exe", text, path.name)
+            self.assertIn("releases/download/diagnostic-latest/tsun_dump.py", text, path.name)
             self.assertLess(text.index("| 1511"), text.index("test-your-inverter.html"))
 
     def test_localized_sections_keep_root_layout_and_emojis(self) -> None:

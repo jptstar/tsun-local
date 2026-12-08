@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TSUN Local — Open-source TSUN Microinverters in Home Assistant</title>
-  <meta name="description" content="Open-source, local and read-only Home Assistant integration for TSUN microinverters including TSOL-MS300, TSOL-MX450, TSOL-MX3000D, Sunology PLAY2 and field-tested Sunology GO / TSOL-MS800 Balcony with clear-text alarms. Install with HACS, no cloud or proxy.">
+  <meta name="description" content="Open-source, local and read-only Home Assistant integration for TSUN microinverters including TSOL-MP3000, TSOL-MS300, TSOL-MS800, TSOL-MS2000, TSOL-MX450, TSOL-MX500, TSOL-MX3000D, Sunology PLAY2 and field-tested Sunology GO / TSOL-MS800 Balcony with clear-text alarms. Install from the Marketplace, no cloud or proxy.">
   <meta name="keywords" content="TSUN Local, TSUN Home Assistant, TSUN microinverter, Home Assistant TSUN integration, open source, GitHub, HACS, TSOL-MS300, TSOL-MX450, TSOL-MX3000D, TSOL-MP3000, TSOL-MX500, TSOL-MS800, TSOL-MS2000, Sunology PLAY2, Sunology Play 2, Sunology GO, TSOL-MS800 Balcony, local solar monitoring, 1511, 02B0, 1097">
   <meta name="author" content="Jean-Philippe TESTART (jptstar)">
   <meta name="robots" content="index,follow,max-image-preview:large">
@@ -69,7 +69,8 @@
     .compat-callout{margin-top:22px;padding:18px 20px;border:1px solid #bfe7d6;border-radius:16px;background:var(--green-soft);color:#0d684d}
     .compat-callout strong{display:block;margin-bottom:5px;font-size:18px;line-height:1.3}
     .compat-callout span{display:block;font-size:14px;line-height:1.5}
-    .compat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:18px}
+    .compat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:18px;align-items:start}
+    .compat-grid>.compat-item:nth-child(2){grid-row:span 2}
     .compat-item{padding:21px;border:1px solid var(--line);border-radius:18px;background:#f8fafd}
     .compat-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
     .compat-family{display:block;font-size:24px;line-height:1.08;font-weight:900;letter-spacing:-.025em}
@@ -104,6 +105,7 @@
       section{padding:24px}
       .compact-install{padding:20px}
       .compat-grid{grid-template-columns:1fr}
+      .compat-grid>.compat-item:nth-child(2){grid-row:auto}
       .compat-item{padding:18px}
       .compat-family{font-size:23px}
       .compat-status{font-size:11px}
@@ -114,13 +116,13 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="TSUN Local">
   <meta property="og:title" content="TSUN Local — Open-source TSUN Microinverters in Home Assistant">
-  <meta property="og:description" content="Open-source local TSUN microinverter monitoring for Home Assistant with clear-text alarms. Install through HACS; read-only, no cloud and no proxy.">
+  <meta property="og:description" content="Open-source local TSUN microinverter monitoring for Home Assistant with clear-text alarms. Install from the Marketplace; read-only, no cloud and no proxy.">
   <meta property="og:url" content="https://jptstar.github.io/tsun-local/">
   <meta property="og:image" content="https://jptstar.github.io/tsun-local/icon.png">
   <meta property="og:image:alt" content="TSUN Local — local TSUN microinverter integration for Home Assistant">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="TSUN Local — Open-source TSUN Microinverters in Home Assistant">
-  <meta name="twitter:description" content="Open-source local TSUN microinverter monitoring for Home Assistant with clear-text alarms. HACS install, read-only, no cloud or proxy.">
+  <meta name="twitter:description" content="Open-source local TSUN microinverter monitoring for Home Assistant with clear-text alarms. Marketplace install, read-only, no cloud or proxy.">
   <meta name="twitter:image" content="https://jptstar.github.io/tsun-local/icon.png">
   <meta name="twitter:image:alt" content="TSUN Local — local TSUN microinverter integration for Home Assistant">
   <script type="application/ld+json">
@@ -155,18 +157,18 @@
           <a class="button secondary" href="#compatibility">Compatibility</a>
         </div>
       </div>
-      <aside class="preview-card" aria-label="TSUN Local 1.6.2 highlights">
-        <span class="preview-kicker">NEW IN 1.6.2</span>
-        <h3>More resilient local monitoring</h3>
+      <aside class="preview-card" aria-label="TSUN Local 1.6.3 highlights">
+        <span class="preview-kicker">NEW IN 1.6.3</span>
+        <h3>A trustworthy energy history</h3>
         <div class="preview-primary">
-          <strong>Reliable communication, daily energy and logger Wi-Fi freshness</strong>
-          <span>TSUN Local now retries one failed protocol block on a fresh connection, keeps daily energy aligned with Home Assistant local midnight, and avoids false 0% Wi-Fi readings during transient logger refresh failures.</span>
+          <strong>No double counting or lost energy after updates</strong>
+          <span>A counter reset is now confirmed only after two consecutive lower, increasing readings, so replayed old measurements no longer inflate your energy totals. Decoding is also lighter, and the diagnostic tool explains why a device is not detected.</span>
         </div>
         <div class="preview-stats">
-          <div class="preview-stat"><strong>1 retry</strong><span>failed protocol block</span></div>
-          <div class="preview-stat"><strong>2 misses</strong><span>RSSI becomes unavailable</span></div>
+          <div class="preview-stat"><strong>10/10</strong><span>update, restart and rollback scenarios</span></div>
+          <div class="preview-stat"><strong>up to 2.9×</strong><span>less CPU per decoded poll</span></div>
         </div>
-        <div class="preview-note">No validated register-map or write-behavior changes · Fully local and strictly read-only.</div>
+        <div class="preview-note">No register-map or write-behavior changes · Fully local and strictly read-only.</div>
       </aside>
     </div>
   </div>
@@ -188,8 +190,8 @@
 
   <section id="compatibility">
     <h2>Compatibility</h2>
-    <p class="intro">TSUN Local support is organized by inverter family and local protocol. TSOL-MX3000D is validated in Home Assistant on GEN4 / 1097 with all telemetry values confirmed by its owner. TSOL-MX450 is now also validated by its Home Assistant user. Earlier connection interruptions were traced to Wi-Fi rather than protocol incompatibility.</p>
-    <p class="intro"><strong>Not verified yet:</strong> TSOL-MS600 and TSOL-MS400 are not listed as verified because the community reports contain no valid capture for them. <strong>Tuya LAN</strong> devices are detected for diagnostics only; no Tuya support is provided. <strong>Warning:</strong> a recent GEN4 / 1097 logger firmware can disable local TCP port 8899, so update the logger with caution.</p>
+    <p class="intro">Support is organized by inverter family and local protocol.</p>
+    <p class="intro"><strong>Not verified yet:</strong> TSOL-MS600, TSOL-MS400. Tuya devices are detected for diagnostics only. <strong>Warning:</strong> a recent GEN4 / 1097 logger firmware can close TCP port 8899.</p>
     <div class="compat-callout">
       <strong>✅ Your microinverter may already be compatible — even if it is not listed below.</strong>
       <span>TSUN Local identifies supported devices by their local protocol family, not only by commercial model name.</span>
@@ -246,8 +248,8 @@
         </div>
       </div>
     </div>
-    <p class="intro" style="margin-top:18px">October 2026: a community report labelled Sunology GO found 300 W, one PV input and 15/15 valid 02B0 reads; another MS800 Balcony report found 800 W, two PV inputs and 15/15 valid 02B0 reads. These are <strong>field observations</strong>, not fully confirmed Home Assistant deployments. Only the standard <strong>02B0</strong> protocol has been observed. <a href="sunology-go-home-assistant.html">Sunology GO evidence →</a> · <a href="tsol-ms800-balcony-home-assistant.html">MS800 Balcony evidence →</a></p>
-    <p class="intro" style="margin-top:18px">October 2026: an additional 800 W / two-PV 02B0 diagnostic captured 144 registers on logger firmware <code>LSW5_SSL_02B0_1.05</code>. Its exact commercial model was not declared, so this is additional protocol evidence, not a separate Home Assistant validation. <a href="tsol-ms800-home-assistant.html">Read the MS800 field evidence →</a></p>
+    <p class="intro" style="margin-top:18px">Sunology GO and TSOL-MS800 Balcony: field observations on 02B0, Home Assistant confirmation pending. <a href="sunology-go-home-assistant.html">Sunology GO →</a> · <a href="tsol-ms800-balcony-home-assistant.html">MS800 Balcony →</a></p>
+    <p class="intro" style="margin-top:18px">An extra 800 W / two-PV 02B0 diagnostic adds protocol evidence for the MS800. <a href="tsol-ms800-home-assistant.html">MS800 evidence →</a></p>
   </section>
 
   <section id="alarms">
@@ -261,16 +263,16 @@ Stable code preserved for diagnosis</div>
     </div>
     <div class="grid">
       <div class="card"><strong>1511</strong><span class="muted">224 catalogue positions.</span></div>
-      <div class="card"><strong>02B0</strong><span class="muted">64 catalogue positions, including validated MS300, MX500, MS800, MS2000 and Sunology PLAY2 paths.</span></div>
+      <div class="card"><strong>02B0</strong><span class="muted">64 catalogue positions, including validated MS300, MX450, MX500, MS800, MS2000 and Sunology PLAY2 paths.</span></div>
       <div class="card"><strong>1097</strong><span class="muted">64 catalogue positions on validated GEN4 / 1097 paths, including PLAY2, TSOL-MX3000D and TSOL-MX500.</span></div>
     </div>
   </section>
 
   <section id="install" class="compact-install">
-    <h2>Install through HACS</h2>
+    <h2>Install through the Marketplace</h2>
     <p class="intro">Install TSUN Local, add the integration, and let it discover the available PV inputs.</p>
     <div class="mini-steps">
-      <div class="mini-step"><strong><span class="n">1</span>Install</strong><p>Add TSUN Local through HACS.</p></div>
+      <div class="mini-step"><strong><span class="n">1</span>Install</strong><p>Add TSUN Local from the Marketplace.</p></div>
       <div class="mini-step"><strong><span class="n">2</span>Add</strong><p>Add TSUN Local from Home Assistant.</p></div>
       <div class="mini-step"><strong><span class="n">3</span>Discover</strong><p>TSUN Local detects available PV inputs automatically.</p></div>
     </div>
@@ -301,18 +303,10 @@ Stable code preserved for diagnosis</div>
     <p>Created and maintained by <a href="https://github.com/jptstar"><strong>Jean-Philippe TESTART (jptstar)</strong></a> for the Home Assistant community.</p>
     <div class="community-credit">
       <strong>Public protocol research &amp; community contributions</strong>
-      <span><a href="https://github.com/davidrapan/ha-solarman"><strong>David Rapan · ha-solarman</strong></a> — public Home Assistant Solarman protocol and inverter-profile work used as an independent cross-reference during selected 02B0 register research.</span>
-      <span><a href="https://github.com/s-allius/tsun-gen3-proxy"><strong>Stefan Allius · tsun-gen3-proxy</strong></a> — public GEN3 / 1097 protocol research and country/profile references used during protocol validation.</span>
-      <span><a href="https://github.com/TheSmartGerman"><strong>@TheSmartGerman</strong></a> — real-device testing that revealed the additional 1097 protocol family.</span>
-      <span><a href="https://github.com/dca31"><strong>@dca31</strong></a> — independent Sunology PLAY2 validation through the normal TSUN Local Home Assistant flow.</span>
-      <span><a href="https://github.com/phildeg31"><strong>@phildeg31</strong></a> — real-hardware Sunology PLAY2 GEN4 / 1097 diagnostics and ongoing stability validation.</span>
-      <span><strong>@nxenara</strong> — repeated read-only TSOL-MS300 hardware dumps confirming the validated 02B0 / GEN3 path, 300 W rated power and one PV input.</span>
-      <span><strong>phklrz (Philippe K.)</strong> — TSOL-MX450 / 02B0 diagnostics, subsequently validated in Home Assistant; past connection problems were attributed to Wi-Fi.</span>
-      <span><strong>Valentin Fleuret</strong> — two complete TSOL-MX3000D GEN4 / 1097 diagnostics confirming six PV inputs and firmware V3.2.68; the device owner confirms TSUN Local works in Home Assistant with all telemetry available.</span>
       <span><a href="contributors.html"><strong>Anonymous community contributors</strong></a> — thank you for Sunology GO and MS800 Balcony read-only 02B0 evidence (October 2026); full Home Assistant confirmation is pending.</span>
       <span><a href="https://github.com/Kmotr"><strong>@Kmotr</strong></a> — independent TSOL-MS800 validation with TSUN Local and an anonymized Home Assistant diagnostic.</span>
       <span><a href="https://github.com/paloindici"><strong>@paloindici</strong></a> — independent TSOL-MS2000 validation with four PV inputs, plus anonymized TSOL-MS2000 / MP3000 diagnostics and a hardware dump that improved the standalone diagnostic tool.</span>
-      <a href="contributors.html">Full contributors &amp; credits →</a>
+      <a class="card" style="display:block;color:inherit;text-decoration:none;margin-top:12px;min-height:0" href="contributors.html"><strong style="margin:0">Full contributors &amp; credits →</strong></a>
     </div>
   </section>
 </main>
