@@ -39,18 +39,32 @@ class LocalizedReadmeTests(unittest.TestCase):
 
     def test_confirmed_and_diagnostic_models_by_protocol(self) -> None:
         expected = {
-            "1511": ("TSOL-MP3000", "—"),
-            "02B0": ("Sunology PLAY2, TSOL-MS800, TSOL-MS2000, TSOL-MX450, TSOL-MX500",
-                     "TSOL-MS300, Sunology GO¹, TSOL-MS800 Balcony"),
-            "1097": ("Sunology PLAY2 (GEN4), TSOL-MX3000D", "—"),
+            "1511": (None, "—"),
+            "02B0": ("Sunology PLAY2, TSOL-MS300, TSOL-MS800, TSOL-MS2000, TSOL-MX450",
+                     "Sunology GO¹, TSOL-MS800 Balcony"),
+            "1097": ("Sunology PLAY2 (GEN4), TSOL-MX3000D, TSOL-MX500", "—"),
         }
         for path in (ROOT / "README.md", *(ROOT / "docs" / name for name in FILES)):
             lines = path.read_text(encoding="utf-8").splitlines()
             for protocol, models in expected.items():
                 rows = [line for line in lines if line.startswith(f"| {protocol} ·")]
                 self.assertEqual(len(rows), 1, (path.name, protocol))
-                self.assertEqual(tuple(item.strip() for item in rows[0].split("|")[2:4]),
-                                 models, (path.name, protocol))
+                cells = tuple(item.strip() for item in rows[0].split("|")[2:4])
+                if models[0] is None:  # TITAN: localized "exact model to be confirmed"
+                    self.assertTrue(cells[0].startswith("TITAN"), (path.name, cells))
+                    self.assertEqual(cells[1], models[1], (path.name, protocol))
+                else:
+                    self.assertEqual(cells, models, (path.name, protocol))
+
+    def test_unverified_models_tuya_and_logger_warning_in_every_language(self) -> None:
+        for path in (ROOT / "README.md", *(ROOT / "docs" / name for name in FILES)):
+            text = path.read_text(encoding="utf-8")
+            for token in ("TSOL-MS600", "TSOL-MS400", "Tuya", "8899"):
+                self.assertGreaterEqual(text.count(token), 1, (path.name, token))
+            for line in text.splitlines():
+                if line.startswith("| "):
+                    for unverified in ("MS600", "MS400"):
+                        self.assertNotIn(unverified, line, path.name)
 
     def test_verbose_play2_transport_details_live_outside_readmes(self) -> None:
         for filename in FILES:

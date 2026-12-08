@@ -42,7 +42,7 @@ class EnergyRestoreContractTests(unittest.TestCase):
         )
         self.assertIn("self._daily_tracker is not None", source)
         self.assertIn("self._daily_tracker.value is not None", source)
-        self.assertIn("or self._restored_energy_value is not None", source)
+        self.assertIn("self._lifetime_tracker.value is not None", source)
         self.assertNotIn("return True", source)
 
     def test_1511_adds_all_validated_pv_entities_even_before_live_detection(self) -> None:

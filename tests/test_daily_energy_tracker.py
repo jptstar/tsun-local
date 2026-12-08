@@ -24,9 +24,188 @@ sys.modules[SPEC.name] = MODULE
 SPEC.loader.exec_module(MODULE)
 DailyEnergyTracker = MODULE.DailyEnergyTracker
 repair_legacy_daily_state = MODULE.repair_legacy_daily_state
+restored_tracking_date = MODULE.restored_tracking_date
 
 
 class DailyEnergyTrackerTests(unittest.TestCase):
+    def test_partial_and_reordered_reports_cannot_recredit_energy(self) -> None:
+        day = date(2026, 12, 8)
+        cases = (
+            (((0.50, 100.50), (0.75, 100.75), (1.50, 101.50)), (1.5, 1.5, 1.5)),
+            (((1.25, None), (1.50, 101.50)), (1.5, 1.5)),
+            (((1.50, 101.25), (1.50, 101.50)), (1.5, 1.5)),
+            (((1.75, None), (1.75, 101.75)), (1.75, 1.75)),
+            (((1.75, 1.0), (1.75, 101.75)), (1.75, 1.75)),
+        )
+        for samples, expected in cases:
+            with self.subTest(samples=samples):
+                tracker = DailyEnergyTracker(day, value=1.5, raw_daily=1.5, total_energy=101.5)
+                for (raw, total), value in zip(samples, expected, strict=True):
+                    self.assertEqual(tracker.update(
+                        current_date=day, raw_daily=raw, total_energy=total, online=True,
+                    ), value)
+
+    def test_lifetime_rejects_replays_and_confirms_real_reset(self) -> None:
+        tracker = MODULE.LifetimeEnergyTracker()
+        cases = (
+            (101.5, None, 101.5),
+            (30.25, 0.25, 101.5),
+            (31.75, 0.41, 101.5),
+            (101.5, None, 101.5),
+            (0.0, 0.0, 101.5),
+            (None, None, 101.5),
+            (101.6, 1.6, 101.6),
+            (0.0, 0.0, 101.6),
+            (0.12, None, 101.6),
+            (0.26, 0.26, 101.6),  # first fresh-epoch frame: held
+            (0.31, 0.31, 0.31),  # second consecutive frame confirms
+        )
+        for total, daily, expected in cases:
+            with self.subTest(total=total, daily=daily):
+                tracker.update(total, daily)
+                self.assertEqual(tracker.value, expected)
+
+    def test_isolated_older_sample_does_not_inflate_energy(self) -> None:
+        day = date(2026, 12, 8)
+        tracker = DailyEnergyTracker(day)
+        readings = (
+            (1.0, 100.0),
+            (1.2, 100.2),
+            (1.0, 100.0),
+            (1.0, 100.0),
+            (1.2, 100.2),
+            (1.3, 100.3),
+        )
+        values = [
+            tracker.update(current_date=day, raw_daily=raw, total_energy=total, online=True)
+            for raw, total in readings
+        ]
+        self.assertEqual(values, [1.0, 1.2, 1.2, 1.2, 1.2, 1.3])
+
+    def test_progress_after_both_counters_reset_is_counted(self) -> None:
+        day = date(2026, 12, 8)
+        tracker = DailyEnergyTracker(
+            day, value=1.2, raw_daily=1.2, total_energy=100.2
+        )
+        readings = ((0.0, 0.0), (0.0, 0.0), (0.1, 0.1), (0.2, 0.2))
+        values = [
+            tracker.update(current_date=day, raw_daily=raw, total_energy=total, online=True)
+            for raw, total in readings
+        ]
+        self.assertEqual(values, [1.2, 1.2, 1.3, 1.4])
+
+    def test_same_day_restart_preserves_pending_counter_reset(self) -> None:
+        day = date(2026, 12, 8)
+        tracker = DailyEnergyTracker(day, value=2.98, raw_daily=2.98, total_energy=102.98)
+        tracker.update(current_date=day, raw_daily=0, total_energy=0, online=True)
+        saved = tracker.state_attributes()
+        self.assertEqual(saved["tracking_pending_reset"], [0, 0])
+        for initially_online in (False, True):
+            with self.subTest(initially_online=initially_online):
+                restored = DailyEnergyTracker(day)
+                restored.restore(
+                    current_date=day,
+                    state_value=tracker.value,
+                    state_date=day,
+                    restored_raw_daily=saved["raw_daily_energy"],
+                    restored_total_energy=saved["tracking_total_energy"],
+                    restored_pending_reset=saved["tracking_pending_reset"],
+                    current_raw_daily=0.12 if initially_online else None,
+                    current_total_energy=0.12 if initially_online else None,
+                    current_online=initially_online,
+                )
+                if not initially_online:
+                    # One zero plus one small frame is ambiguous (replay_zero).
+                    self.assertEqual(restored.update(
+                        current_date=day, raw_daily=0.12, total_energy=0.12, online=True,
+                    ), 2.98)
+                self.assertEqual(
+                    restored.update(current_date=day, raw_daily=0.26, total_energy=0.26, online=True),
+                    3.24,
+                )
+                self.assertNotIn("tracking_pending_reset", restored.state_attributes())
+
+    def test_invalid_or_previous_day_pending_reset_is_ignored(self) -> None:
+        day = date(2026, 12, 8)
+        for previous_day, pending in (
+            (True, [0, 0]), (False, [2.98, 0]), (False, [0, 200]),
+            (False, [-1, 0]), (False, [float("nan"), 0]),
+            (False, [None, 0]), (False, [False, 0]), (False, [0]), (False, None),
+        ):
+            with self.subTest(previous_day=previous_day, pending=pending):
+                restored = DailyEnergyTracker(day)
+                restored.restore(
+                    current_date=day,
+                    state_value=2.98,
+                    state_date=date(2026, 12, 7) if previous_day else day,
+                    restored_raw_daily=2.98,
+                    restored_total_energy=102.98,
+                    restored_pending_reset=pending,
+                    current_raw_daily=None,
+                    current_total_energy=None,
+                    current_online=False,
+                )
+                self.assertNotIn("tracking_pending_reset", restored.state_attributes())
+
+    def test_state_written_after_midnight_does_not_restore_yesterday(self) -> None:
+        today = date(2026, 10, 25)
+        tracker = DailyEnergyTracker(today)
+        self.assertIsNone(
+            tracker.restore(
+                current_date=today,
+                state_value=3.0,
+                state_date=restored_tracking_date("2026-10-24", today),
+                restored_raw_daily=3.0,
+                restored_total_energy=1000.0,
+                current_raw_daily=None,
+                current_total_energy=None,
+                current_online=False,
+            )
+        )
+        self.assertIsNone(
+            tracker.update(
+                current_date=today, raw_daily=None, total_energy=None, online=False
+            )
+        )
+        self.assertEqual(
+            tracker.update(
+                current_date=today, raw_daily=0.25, total_energy=1000.25, online=True
+            ),
+            0.25,
+        )
+
+    def test_tracking_date_falls_back_for_legacy_or_invalid_metadata(self) -> None:
+        today = date(2026, 10, 25)
+        for value in (None, "invalid", "2026-02-30", 123):
+            with self.subTest(value=value):
+                self.assertEqual(restored_tracking_date(value, today), today)
+
+    def test_first_fresh_reading_after_missed_midnight_is_kept(self) -> None:
+        for initially_offline in (False, True):
+            with self.subTest(initially_offline=initially_offline):
+                today = date(2026, 10, 25)
+                tracker = DailyEnergyTracker(
+                    date(2026, 10, 24), value=3.0, raw_daily=3.0, total_energy=1000.0
+                )
+                if initially_offline:
+                    self.assertIsNone(
+                        tracker.update(
+                            current_date=today,
+                            raw_daily=3.0,
+                            total_energy=1000.0,
+                            online=False,
+                        )
+                    )
+                self.assertEqual(
+                    tracker.update(
+                        current_date=today,
+                        raw_daily=0.25,
+                        total_energy=1000.75,
+                        online=True,
+                    ),
+                    0.25,
+                )
+
     def test_1511_or_02b0_sunrise_reset_does_not_create_new_day(self) -> None:
         day = date(2026, 9, 8)
         tracker = DailyEnergyTracker(date(2026, 9, 7), value=1.9)
@@ -150,6 +329,91 @@ class DailyEnergyTrackerTests(unittest.TestCase):
     def test_tracker_metadata_marks_normalized_restore_version(self) -> None:
         tracker = DailyEnergyTracker(date(2026, 9, 12), value=1.25)
         self.assertEqual(tracker.state_attributes()["tracking_version"], 2)
+
+
+class AmbiguousZeroRegressionTests(unittest.TestCase):
+    """1.6.3: a lone zero or small old frame must never inflate the sums."""
+
+    day = date(2026, 12, 8)
+
+    def _daily(self, frames, start=(1.5, 101.5)):
+        tracker = DailyEnergyTracker(
+            self.day, value=start[0], raw_daily=start[0], total_energy=start[1]
+        )
+        return tracker, [
+            tracker.update(current_date=self.day, raw_daily=r, total_energy=t, online=True)
+            for r, t in frames
+        ]
+
+    def test_zero_then_small_then_replay_counts_nothing(self) -> None:
+        _, values = self._daily(((0, 0), (0.03, 0.03), (1.5, 101.5), (1.6, 101.6)))
+        self.assertEqual(values, [1.5, 1.5, 1.5, 1.6])
+
+    def test_unobserved_reset_is_counted_once_confirmed(self) -> None:
+        tracker, values = self._daily(((0.03, 0.03), (0.10, 0.10), (0.25, 0.25)))
+        self.assertEqual(values, [1.5, 1.6, 1.75])
+        self.assertNotIn("tracking_pending_reset", tracker.state_attributes())
+
+    def test_observed_zero_reset_is_counted_without_loss(self) -> None:
+        _, values = self._daily(((0, 0), (0.03, 0.03), (0.10, 0.10)))
+        self.assertEqual(values, [1.5, 1.5, 1.6])
+
+    def test_duplicate_frames_never_confirm_a_reset(self) -> None:
+        _, values = self._daily(((0.03, 0.03), (0.03, 0.03), (1.5, 101.5)))
+        self.assertEqual(values, [1.5, 1.5, 1.5])
+
+    def test_decreasing_low_frames_restart_confirmation(self) -> None:
+        _, values = self._daily(((0.10, 0.10), (0.05, 0.05), (0.06, 0.06)))
+        self.assertEqual(values, [1.5, 1.5, 1.56])
+
+    def test_large_old_frames_are_never_a_fresh_epoch(self) -> None:
+        _, values = self._daily(((1.0, 100.0), (1.2, 100.2), (1.5, 101.5)))
+        self.assertEqual(values, [1.5, 1.5, 1.5])
+
+    def test_pending_candidate_survives_restart_and_rejects_garbage(self) -> None:
+        tracker, _ = self._daily(((0.03, 0.03),))
+        saved = tracker.state_attributes()
+        self.assertEqual(saved["tracking_pending_reset"], [0.03, 1])
+        restored = DailyEnergyTracker(self.day)
+        restored.restore(
+            current_date=self.day, state_value=1.5, state_date=self.day,
+            restored_raw_daily=1.5, restored_total_energy=101.5,
+            restored_pending_reset=saved["tracking_pending_reset"],
+            current_raw_daily=None, current_total_energy=None, current_online=False,
+        )
+        self.assertEqual(restored.update(
+            current_date=self.day, raw_daily=0.10, total_energy=0.10, online=True,
+        ), 1.6)
+        for bad in ([0.03, 2], [0.03, 0], [0, 2], [200.0, 1], "x", [True, 1]):
+            with self.subTest(bad=bad):
+                again = DailyEnergyTracker(self.day)
+                again.restore(
+                    current_date=self.day, state_value=1.5, state_date=self.day,
+                    restored_raw_daily=1.5, restored_total_energy=101.5,
+                    restored_pending_reset=bad, current_raw_daily=None,
+                    current_total_energy=None, current_online=False,
+                )
+                self.assertNotIn("tracking_pending_reset", again.state_attributes())
+
+    def test_lifetime_zero_small_replay_publishes_nothing(self) -> None:
+        tracker = MODULE.LifetimeEnergyTracker(value=101.5)
+        for total, daily in ((0.0, 0.0), (0.03, 0.03), (101.5, 1.5), (101.6, 1.6)):
+            tracker.update(total, daily)
+        self.assertEqual(tracker.value, 101.6)
+        self.assertIsNone(tracker.pending)
+
+    def test_lifetime_unobserved_reset_confirmed_on_second_frame(self) -> None:
+        tracker = MODULE.LifetimeEnergyTracker(value=101.5)
+        tracker.update(0.03, 0.03)
+        self.assertEqual(tracker.value, 101.5)
+        tracker.update(0.10, 0.10)
+        self.assertEqual(tracker.value, 0.10)
+
+    def test_lifetime_old_pair_with_large_total_never_resets(self) -> None:
+        tracker = MODULE.LifetimeEnergyTracker(value=101.5)
+        for total, daily in ((30.25, 0.25), (31.75, 0.41), (31.8, 0.5)):
+            tracker.update(total, daily)
+        self.assertEqual(tracker.value, 101.5)
 
 
 if __name__ == "__main__":

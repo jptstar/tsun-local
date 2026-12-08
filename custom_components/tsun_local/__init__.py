@@ -5,7 +5,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
+import logging
+from time import monotonic
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -48,9 +52,28 @@ from .protocols import DEFAULT_PROTOCOL, create_protocol_client
 
 type TsunConfigEntry = ConfigEntry[TsunCoordinator]
 
+_LOGGER = logging.getLogger(__name__)
 LOGGER_METADATA_REFRESH_INTERVAL = timedelta(minutes=5)
 _ACTIVITY_VISIBILITY_VERSION_KEY = "_activity_visibility_version"
 _ACTIVITY_VISIBILITY_VERSION = 1
+
+
+@contextmanager
+def _log_setup_phase(entry_id: str, phase: str) -> Iterator[None]:
+    """Time one setup phase even when the operation does not complete."""
+    started = monotonic()
+    completed = False
+    try:
+        yield
+        completed = True
+    finally:
+        _LOGGER.debug(
+            "TSUN setup [%s]: %s %s in %.3f s",
+            entry_id[-6:],
+            phase,
+            "completed" if completed else "interrupted",
+            monotonic() - started,
+        )
 
 
 def _async_sync_device_info(
@@ -186,6 +209,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: TsunConfigEntry
 ) -> bool:
     """Set up one locally connected TSUN device from a config entry."""
+    started = monotonic()
     logger_sn = str(entry.data[CONF_LOGGER_SN])
     _async_remove_removed_beta_entities(hass, logger_sn)
     _async_remove_legacy_raw_profile_entity(hass, logger_sn)
@@ -196,7 +220,8 @@ async def async_setup_entry(
     logger_raw_profile = entry.data.get(CONF_LOGGER_RAW_PROFILE)
     inverter_serial_number = entry.data.get(CONF_INVERTER_SERIAL_NUMBER)
     host = str(entry.data[CONF_HOST])
-    logger_data = await async_read_logger_web_data(hass, host)
+    with _log_setup_phase(entry.entry_id, "HTTP metadata"):
+        logger_data = await async_read_logger_web_data(hass, host)
     logger_firmware_version = (
         logger_data.firmware_version or logger_firmware_version
     )
@@ -254,7 +279,13 @@ async def async_setup_entry(
         logger_raw_profile,
         logger_data.wifi_signal,
     )
-    await coordinator.async_config_entry_first_refresh()
+    with _log_setup_phase(entry.entry_id, "first coordinator refresh"):
+        await coordinator.async_config_entry_first_refresh()
+    _LOGGER.debug(
+        "TSUN setup [%s]: inverter online after first refresh: %s",
+        entry.entry_id[-6:],
+        bool(coordinator.data.get("communication_online")),
+    )
 
     # Some TITAN/1511 logger firmwares can be briefly busy serving the local
     # inverter protocol during Home Assistant startup. If the initial HTTP
@@ -262,7 +293,8 @@ async def async_setup_entry(
     # protocol refresh so the Wi-Fi entity does not remain unknown until the
     # periodic five-minute metadata refresh.
     if logger_data.wifi_signal is None:
-        signal = await async_read_logger_wifi_signal(hass, host)
+        with _log_setup_phase(entry.entry_id, "HTTP Wi-Fi retry"):
+            signal = await async_read_logger_wifi_signal(hass, host)
         if signal is not None:
             coordinator.async_update_logger_metadata(
                 {"logger_wifi_signal": signal}
@@ -327,7 +359,8 @@ async def async_setup_entry(
             _async_sync_device_info(hass, entry, coordinator)
 
     entry.runtime_data = coordinator
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    with _log_setup_phase(entry.entry_id, "platform setup"):
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Sensor setup still contains the legacy 1.4.0 unit migration. Re-apply
     # the final 1.4.1 registry semantics afterwards so Power level is `%` and
     # the temporary 3017/3028 raw entities cannot survive an upgrade.
@@ -338,6 +371,11 @@ async def async_setup_entry(
             _async_refresh_logger_metadata,
             LOGGER_METADATA_REFRESH_INTERVAL,
         )
+    )
+    _LOGGER.debug(
+        "TSUN setup [%s]: entry ready in %.3f s",
+        entry.entry_id[-6:],
+        monotonic() - started,
     )
     return True
 

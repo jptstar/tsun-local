@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-08
+
+### Fixed
+
+- Energy counters and Recorder: a counter reset is now confirmed only after two consecutive lower, strictly increasing frames within the day total plus 0.1 kWh. An isolated zero followed by a replayed old measurement can no longer inflate totals (previously up to +101 kWh); a genuine reset without an observed zero is no longer lost. A reset is recognised one frame later. Pending state is stored in `tracking_pending_reset` and stays readable by 1.6.2.
+- Validation: 10/10 Home Assistant + Recorder + SQLite update / restart / rollback scenarios (110 of 110 runs, no mismatch; v1.6.2 passes 3/10 on the same checks); 140 million synthetic counter sequences. Known limitation inherited from 1.6.2: when the lifetime total stays frozen while the daily counter rises, the displayed total lags by one frame and then catches up; no permanent loss observed.
+
+### Changed
+
+- Performance: precomputed CRC-16 table (about 8x), cached struct decoders (about 5-6x), cached measurement keys and cheaper trace snapshots. Simulated CPU per full poll drops from 184-234 µs to 71-89 µs (2.2-2.9x). Output identical on 49,298,464 compared cases (corrupted and truncated frames included). Real-world gain is small in absolute terms (~0.1 ms per poll).
+- Diagnostic tool 2.9.3: MX3000D / MX3000D-T / MX500 classified GEN4 / 1097; precise causes and actions for "not detected" (unresolved host, closed port 8899, no V5 answer, firmware blocking 8899); faster failure on unreachable hosts (27 s to 7 s in simulation); new 1097 observation mode (`tools/tsun_observe_1097.py`) with health score; per-unit `--label`; Tuya devices flagged `non_inverter_likely` when found by anonymous sweeps (detection only); stricter report sanitising; fixed an import error in `tools/replay_diagnostic.py`. 7 million fuzz cases: 0 exceptions, 0 personal-data leaks; 24 new tests.
+- Full test suite: 463 tests passing.
+
+### Documentation
+
+- Compatibility tables and the Marketplace page are aligned with community evidence: 02B0 (PLAY2, MS300, MS800, MS2000, MX450), 1097 / GEN4 (MX3000D, MX500, PLAY2) and 1511 / TITAN (3000 W, six PV; exact commercial model to be confirmed).
+- TSOL-MS600 and TSOL-MS400 are listed as not verified. Tuya LAN devices are detected for diagnostics only; no Tuya support is provided.
+- Warning added: a recent GEN4 / 1097 logger firmware (…_05_02.00.00.0F, three reports from one tester) can disable local TCP port 8899.
 
 ### Documentation
 

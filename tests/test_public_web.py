@@ -176,7 +176,8 @@ class PublicWebTests(unittest.TestCase):
 
     def test_hardware_test_page_promotes_current_diagnostic(self) -> None:
         text = _page_path("test-your-inverter.html").read_text(encoding="utf-8")
-        self.assertIn("TSUN Local 1.6.0", text)
+        self.assertIn("detects the local protocol used by the inverter and logger", text)
+        self.assertIn("A response on TCP port 6668 indicates a reachable device", text)
         self.assertNotIn("TSUN Local 1.5.3", text)
         self.assertIn("TSUN-Local-Diagnostic.exe", text)
         self.assertIn("disable the affected TSUN Local config entry", text)

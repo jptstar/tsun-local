@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cached_property
 from typing import Any, override
 
 from homeassistant.components.sensor import (
@@ -47,8 +48,11 @@ from .coordinator import TsunCoordinator
 from .country_profiles import country_profile_raw_value, country_profile_state
 from .daily_energy import (
     DailyEnergyTracker,
+    LifetimeEnergyTracker,
     energy_value,
     repair_legacy_daily_state,
+    restored_epoch_candidate,
+    restored_tracking_date,
 )
 
 
@@ -1080,11 +1084,13 @@ class TsunSensor(CoordinatorEntity[TsunCoordinator], RestoreEntity, SensorEntity
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
-        self._restored_energy_value: float | None = None
         self._daily_tracker = (
             DailyEnergyTracker(dt_util.now().date())
             if self._is_daily_energy
             else None
+        )
+        self._lifetime_tracker = (
+            LifetimeEnergyTracker() if description.key.endswith("_energy_total") else None
         )
         logger_sn = str(entry.data[CONF_LOGGER_SN])
         self._label_serial_number = logger_sn
@@ -1110,25 +1116,23 @@ class TsunSensor(CoordinatorEntity[TsunCoordinator], RestoreEntity, SensorEntity
             ),
         )
 
-    @property
+    @cached_property
     def _is_energy(self) -> bool:
         return self.entity_description.device_class == SensorDeviceClass.ENERGY
 
-    @property
+    @cached_property
     def _is_daily_energy(self) -> bool:
         return self._is_energy and self.entity_description.key.endswith("_energy_today")
 
-    @property
+    @cached_property
     def _daily_total_key(self) -> str | None:
         if not self._is_daily_energy:
             return None
         return self.entity_description.key.removesuffix("_today") + "_total"
 
-    def _current_daily_inputs(
-        self, *, require_online: bool
-    ) -> tuple[float | None, float | None]:
+    def _current_daily_inputs(self) -> tuple[float | None, float | None]:
         """Return current raw daily and total values for this channel."""
-        if require_online and not bool(
+        if not bool(
             self.coordinator.data.get("communication_online", False)
         ):
             return None, None
@@ -1142,6 +1146,15 @@ class TsunSensor(CoordinatorEntity[TsunCoordinator], RestoreEntity, SensorEntity
             else None
         )
         return raw_daily, total_energy
+
+    def _has_daily_reading(self, now: datetime) -> bool:
+        """Check that the latest values came from a successful poll today."""
+        last_poll = self.coordinator.last_successful_poll
+        return (
+            last_poll is not None
+            and dt_util.as_local(last_poll).date() == now.date()
+            and self.coordinator.data.get("communication_blocks", 0) > 0
+        )
 
     @override
     async def async_added_to_hass(self) -> None:
@@ -1166,25 +1179,29 @@ class TsunSensor(CoordinatorEntity[TsunCoordinator], RestoreEntity, SensorEntity
             state_date = None
             restored_raw = None
             restored_total = None
+            restored_pending_reset = None
             if last_state is not None and last_state.state not in (
                 STATE_UNKNOWN,
                 STATE_UNAVAILABLE,
             ):
                 state_value = _restored_energy_kwh(last_state)
-                state_date = dt_util.as_local(last_state.last_updated).date()
+                state_date = restored_tracking_date(
+                    last_state.attributes.get("tracking_date"),
+                    dt_util.as_local(last_state.last_updated).date(),
+                )
                 restored_raw = energy_value(
                     last_state.attributes.get("raw_daily_energy")
                 )
                 restored_total = energy_value(
                     last_state.attributes.get("tracking_total_energy")
                 )
+                restored_pending_reset = last_state.attributes.get(
+                    "tracking_pending_reset"
+                )
 
-            current_online = bool(
-                self.coordinator.data.get("communication_online", False)
-            )
-            current_raw, current_total = self._current_daily_inputs(
-                require_online=True
-            )
+            now = dt_util.now()
+            current_online = self._has_daily_reading(now)
+            current_raw, current_total = self._current_daily_inputs()
             if (
                 state_value is not None
                 and last_state is not None
@@ -1198,43 +1215,78 @@ class TsunSensor(CoordinatorEntity[TsunCoordinator], RestoreEntity, SensorEntity
                     restored_total_energy=restored_total,
                 )
             self._daily_tracker.restore(
-                current_date=dt_util.now().date(),
+                current_date=now.date(),
                 state_value=state_value,
                 state_date=state_date,
                 restored_raw_daily=restored_raw,
                 restored_total_energy=restored_total,
+                restored_pending_reset=restored_pending_reset,
                 current_raw_daily=current_raw,
                 current_total_energy=current_total,
                 current_online=current_online,
             )
-            self._restored_energy_value = self._daily_tracker.value
             return
 
+        if self._lifetime_tracker is not None:
+            last_state = await self.async_get_last_state()
+            if last_state is not None and last_state.state not in (
+                STATE_UNKNOWN, STATE_UNAVAILABLE,
+            ):
+                self._lifetime_tracker.value = _restored_energy_kwh(last_state)
+                pending = restored_epoch_candidate(
+                    last_state.attributes.get("tracking_pending_reset")
+                )
+                if pending is None and energy_value(
+                    last_state.attributes.get("tracking_daily_at_zero_total")
+                ) is not None:
+                    pending = (0.0, 0)  # 1.6.3 development metadata
+                self._lifetime_tracker.pending = pending
+            self._update_lifetime_energy()
+
+    def _update_lifetime_energy(self) -> None:
+        if self._lifetime_tracker is None or not self.coordinator.data.get("communication_blocks"):
+            return
         key = self.entity_description.key
-        if key in self.coordinator.data:
-            return
-        last_state = await self.async_get_last_state()
-        if last_state is None or last_state.state in (
-            STATE_UNKNOWN,
-            STATE_UNAVAILABLE,
-        ):
-            return
-        self._restored_energy_value = _restored_energy_kwh(last_state)
+        daily_key = key.removesuffix("_total") + "_today"
+        self._lifetime_tracker.update(
+            energy_value(self.coordinator.data.get(key)),
+            energy_value(self.coordinator.data.get(daily_key)),
+        )
 
     @callback
-    def _async_midnight_rollover(self, _now: datetime) -> None:
+    def _async_midnight_rollover(self, scheduled_at: datetime) -> None:
         """Reset daily energy at Home Assistant local midnight only."""
         if self._daily_tracker is None:
             return
-        raw_daily, total_energy = self._current_daily_inputs(
-            require_online=False
-        )
-        self._daily_tracker.reset_for_date(
-            dt_util.now().date(),
-            raw_daily=raw_daily,
-            total_energy=total_energy,
-        )
-        self._restored_energy_value = 0.0
+        now = dt_util.as_local(scheduled_at)
+        last_poll = self.coordinator.last_successful_poll
+        interval = self.coordinator.update_interval
+        if self._daily_tracker.local_date == now.date():
+            return
+        if self._has_daily_reading(now):
+            raw_daily, total_energy = self._current_daily_inputs()
+            self._daily_tracker.update(
+                current_date=now.date(),
+                raw_daily=raw_daily,
+                total_energy=total_energy,
+                online=True,
+            )
+        elif (
+            last_poll is not None
+            and interval is not None
+            and 0
+            <= now.timestamp() - last_poll.timestamp()
+            <= interval.total_seconds()
+            and self.coordinator.data.get("communication_blocks", 0) > 0
+        ):
+            raw_daily, total_energy = self._current_daily_inputs()
+            self._daily_tracker.reset_for_date(
+                now.date(), raw_daily=raw_daily, total_energy=total_energy
+            )
+        else:
+            self._daily_tracker.update(
+                current_date=now.date(), raw_daily=None, total_energy=None, online=False
+            )
         self.async_write_ha_state()
 
     @callback
@@ -1242,18 +1294,16 @@ class TsunSensor(CoordinatorEntity[TsunCoordinator], RestoreEntity, SensorEntity
     def _handle_coordinator_update(self) -> None:
         """Advance one shared daily-energy policy for every protocol."""
         if self._daily_tracker is not None:
-            raw_daily, total_energy = self._current_daily_inputs(
-                require_online=True
-            )
+            now = dt_util.now()
+            raw_daily, total_energy = self._current_daily_inputs()
             self._daily_tracker.update(
-                current_date=dt_util.now().date(),
+                current_date=now.date(),
                 raw_daily=raw_daily,
                 total_energy=total_energy,
-                online=bool(
-                    self.coordinator.data.get("communication_online", False)
-                ),
+                online=self._has_daily_reading(now),
             )
-            self._restored_energy_value = self._daily_tracker.value
+        elif self._lifetime_tracker is not None:
+            self._update_lifetime_energy()
         super()._handle_coordinator_update()
 
     @property
@@ -1278,12 +1328,12 @@ class TsunSensor(CoordinatorEntity[TsunCoordinator], RestoreEntity, SensorEntity
             )
             return country_profile_state(protocol_name, self.coordinator.data)
         key = self.entity_description.key
-        if self._daily_tracker is not None and self._daily_tracker.value is not None:
+        if self._daily_tracker is not None:
             return self._daily_tracker.value
+        if self._lifetime_tracker is not None:
+            return self._lifetime_tracker.value
         if key in self.coordinator.data:
             return self.coordinator.data[key]
-        if self._is_energy:
-            return self._restored_energy_value
         return None
 
     def _source_register_address(self) -> str | None:
@@ -1298,6 +1348,8 @@ class TsunSensor(CoordinatorEntity[TsunCoordinator], RestoreEntity, SensorEntity
         """Expose active alarm names or compact raw diagnostics."""
         if self._daily_tracker is not None:
             return self._daily_tracker.state_attributes()
+        if self._lifetime_tracker is not None and self._lifetime_tracker.pending is not None:
+            return {"tracking_pending_reset": list(self._lifetime_tracker.pending)}
         if self.entity_description.key == "active_alarm_names":
             attributes = alarm_state_attributes(
                 self.coordinator.data,
@@ -1359,13 +1411,10 @@ class TsunSensor(CoordinatorEntity[TsunCoordinator], RestoreEntity, SensorEntity
                 and key in self.coordinator.data
             )
         if self._is_energy:
+            if self._daily_tracker is not None:
+                return super().available and self._daily_tracker.value is not None
             return super().available and (
-                key in self.coordinator.data
-                or self._restored_energy_value is not None
-                or (
-                    self._daily_tracker is not None
-                    and self._daily_tracker.value is not None
-                )
+                self._lifetime_tracker is not None and self._lifetime_tracker.value is not None
             )
         if key == "logger_wifi_signal":
             return super().available and key in self.coordinator.data

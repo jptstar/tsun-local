@@ -31,7 +31,14 @@ TSUN_MICROINVERTER_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "TSOL-MS400",
             "TSOL-MX400",
             "TSOL-MX450",
+        ),
+    ),
+    (
+        "GEN4 · 1097",
+        (
             "TSOL-MX500",
+            "TSOL-MX3000D",
+            "TSOL-MX3000D-T",
         ),
     ),
     (
@@ -57,22 +64,20 @@ TSUN_MICROINVERTER_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        "GEN3 · 6 in 1 · single phase",
+        "6 in 1 · single phase · generation unconfirmed",
         (
             "TSOL-MX2400D",
             "TSOL-MX2500D",
             "TSOL-MX2700D",
-            "TSOL-MX3000D",
             "TSOL-MX3300D",
         ),
     ),
     (
-        "GEN3 · 6 in 1 · three phase",
+        "6 in 1 · three phase · generation unconfirmed",
         (
             "TSOL-MX2400D-T",
             "TSOL-MX2500D-T",
             "TSOL-MX2700D-T",
-            "TSOL-MX3000D-T",
             "TSOL-MX3300D-T",
         ),
     ),

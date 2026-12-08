@@ -165,6 +165,11 @@ class TsunCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Return the FIFO gate shared by protocol and logger metadata reads."""
         return self._poll_lock
 
+    @property
+    def last_successful_poll(self) -> datetime | None:
+        """Return the timestamp of the last successful protocol read."""
+        return self._last_success
+
     def _device_log_name(self) -> str:
         """Return a log label without exposing the complete inverter serial."""
         if self._inverter_serial_prefix is None:

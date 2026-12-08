@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import asyncio
+from functools import lru_cache
 import logging
+import struct
 import time
 
 from . import TsunReadResult
@@ -15,6 +17,7 @@ from .ap import (
     TsunProtocolError,
     async_close_writer,
     build_ap_frame,
+    crc16_value,
     parse_ap_frame,
     read_ap_frame,
 )
@@ -157,14 +160,15 @@ PV_MEASUREMENT_NAMES = (
 )
 
 
+@lru_cache(maxsize=64)
+def _words_be(count: int) -> struct.Struct:
+    """Return a cached unpacker for ``count`` big-endian 16-bit words."""
+    return struct.Struct(f">{count}H")
+
+
 def crc16_modbus(data: bytes) -> bytes:
     """Return a standard Modbus RTU CRC in low-byte-first order."""
-    crc = 0xFFFF
-    for byte in data:
-        crc ^= byte
-        for _ in range(8):
-            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
-    return crc.to_bytes(2, "little")
+    return crc16_value(data).to_bytes(2, "little")
 
 
 def build_modbus_request(function: int, start: int, end: int) -> bytes:
@@ -192,10 +196,7 @@ def parse_modbus_response(
     if data_length != count * 2 or len(frame) != 3 + data_length + 2:
         raise TsunProtocolError("Unexpected 02B0 Modbus data length")
     values = frame[3 : 3 + data_length]
-    return {
-        start + index: int.from_bytes(values[index * 2 : index * 2 + 2], "big")
-        for index in range(count)
-    }
+    return dict(zip(range(start, start + count), _words_be(count).unpack(values)))
 
 
 def _u32_type5(registers: dict[int, int], high_address: int) -> int:
@@ -228,6 +229,7 @@ def detect_pv_count(registers: dict[int, int]) -> int:
     return detected
 
 
+@lru_cache(maxsize=16)
 def _measurement_keys(pv_count: int) -> frozenset[str]:
     """Return keys exposed for the detected number of PV inputs."""
     return (

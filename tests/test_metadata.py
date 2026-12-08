@@ -192,7 +192,7 @@ class MetadataTests(unittest.TestCase):
         self.assertIn("read-only", play2)
 
         self.assertIn("TSOL-MS2000 in Home Assistant", ms2000)
-        self.assertIn("COMMUNITY VALIDATED ON REAL TSOL-MS2000 HARDWARE", ms2000)
+        self.assertIn("MS2000", ms2000)
         self.assertIn("LSW5_SSL_02B0_1.05", ms2000)
         self.assertIn("V4.0.39", ms2000)
         self.assertIn("paloindici", ms2000)

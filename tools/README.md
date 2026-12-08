@@ -64,6 +64,7 @@ report interpretation, not the TSUN/1097/Tuya communication probes.
 These tools are intentionally more focused than the normal diagnostic and are used when a specific protocol, logger or hardware family needs additional evidence.
 
 - [`tsun_observe_02b0.py`](tsun_observe_02b0.py) — long-running 02B0 stability observer used to distinguish TCP reachability from incomplete/invalid Modbus replies.
+- [`tsun_observe_1097.py`](tsun_observe_1097.py) — long-running 1097 (GEN4, e.g. TSOL-MX3000D) stability observer: per-block outcome (CRC, length, timeout), latency percentiles, a 0-100 health score and optional local unit labels (`--label "North roof"`); no IP or serial number is written.
 - [`tsun_play2_probe.py`](tsun_play2_probe.py) — standalone PLAY2/MX investigation tool combining local discovery and bounded read-only protocol hypotheses.
 - [`tsun_1097_research_probe.py`](tsun_1097_research_probe.py) — targeted GEN4/1097 research fallback.
 - [`tsun_1097_transport_extension.py`](tsun_1097_transport_extension.py) — transport-enrichment stage shared by the full diagnostic runtime.

@@ -228,7 +228,7 @@ See [MP3000 / TITAN 1511 field-validation diagnostics](research/MP3000_FIELD_VAL
 
 # 02B0 · GEN3 / GEN3 PLUS
 
-**Status:** ✅ Validated on TSOL-MX500 and Sunology PLAY2
+**Status:** ✅ Validated on TSOL-MS800, TSOL-MS2000, TSOL-MX450, TSOL-MX500 and Sunology PLAY2
 **PV inputs:** up to 4, detected dynamically
 
 ## 02B0-specific diagnostics
@@ -299,7 +299,7 @@ All entities below are **🛡️ disabled by default**.
 
 # 1097 · GEN4
 
-**Status:** ✅ Validated on Sunology PLAY2 (GEN4)  
+**Status:** ✅ Validated on Sunology PLAY2 (GEN4) and TSOL-MX3000D
 **PV inputs:** up to 6, detected dynamically
 
 The 1097 adapter is a supported local read-only protocol family. Individual fields that still require semantic confirmation remain explicitly marked as field-validation candidates.
