@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 import sys
 import unittest
 
@@ -162,6 +163,25 @@ class TuyaAuthenticatedProbeTests(unittest.TestCase):
         self.assertEqual(string_dp["type"], "string")
         self.assertIn("sha256", string_dp)
         self.assertNotIn("value", string_dp)
+
+    def test_empty_status_retries_until_a_version_returns_datapoints(self) -> None:
+        for response in ({"dps": {}}, {"data": {"dps": {}}}, {"dps": {"": 17}}):
+            with self.subTest(response=response):
+                backend = _FakeTinyTuya()
+                with mock.patch.object(
+                    _FakeDevice,
+                    "status",
+                    lambda device: response if device.version > 3.3 else {"dps": {"1": 0}},
+                ):
+                    report = probe.extend_tuya_capture(
+                        self._document(), self._args(snapshots=1), "192.0.2.50",
+                        value_prompt=lambda _: "test-device",
+                        secret_prompt=lambda _: "1234567890123456", backend=backend,
+                    )
+                self.assertEqual(report["tuya_lan"]["protocol_version"], "3.3")
+                attempts = report["tuya_lan"]["version_attempts"]
+                self.assertEqual([item["result"] for item in attempts], ["no_dps", "no_dps", "success"])
+                self.assertTrue(report["metadata"]["measurements_available"])
 
     def test_multiple_snapshots_identify_changing_numeric_dps(self) -> None:
         backend = _FakeTinyTuya()
