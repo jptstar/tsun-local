@@ -5755,10 +5755,6 @@ def main() -> int:
             print(f"Comparison JSON: {args.output}")
         return 0
 
-    print("TSUN Local Hardware Validation Dump Tool")
-    print(f"Standalone v{TOOL_VERSION} · READ-ONLY · Python standard library only")
-    print("At the end, choose secure upload, email fallback, or keep the report local.")
-    print("No inverter configuration write operation is implemented.")
     print(
         "IMPORTANT: run this while the inverter is actively producing solar power "
         "(daytime, enough sunlight), not at night or before sunrise. Many loggers "
@@ -5766,6 +5762,10 @@ def main() -> int:
         "once production stops, which can look like an unsupported or undetected "
         "device even when it is not.\n"
     )
+    print("TSUN Local Hardware Validation Dump Tool")
+    print(f"Standalone v{TOOL_VERSION} · READ-ONLY · Python standard library only")
+    print("At the end, choose secure upload, email fallback, or keep the report local.")
+    print("No inverter configuration write operation is implemented.\n")
 
     try:
         targets, resolution = resolve_targets(args)
