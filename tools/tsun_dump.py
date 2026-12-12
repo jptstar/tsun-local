@@ -3477,12 +3477,17 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "en": (
             "Nothing answered at this address. Check the IP in your router, that "
             "the logger is powered and connected to Wi-Fi, and that this computer "
-            "is on the same network."
+            "is on the same network. Many loggers are powered only from the PV "
+            "panels: if it is night or there is not enough sunlight, the logger "
+            "may simply be off. Retry this capture during active solar production."
         ),
         "fr": (
             "Rien ne répond à cette adresse. Vérifiez l'IP dans votre box, que le "
             "logger est alimenté et connecté au Wi-Fi, et que cet ordinateur est "
-            "sur le même réseau."
+            "sur le même réseau. De nombreux loggers sont alimentés uniquement par "
+            "les panneaux : s'il fait nuit ou si l'ensoleillement est insuffisant, "
+            "le logger peut simplement être éteint. Refaites ce test pendant une "
+            "production solaire active."
         ),
     },
     "logger_firmware_blocks_8899": {
@@ -5753,7 +5758,14 @@ def main() -> int:
     print("TSUN Local Hardware Validation Dump Tool")
     print(f"Standalone v{TOOL_VERSION} · READ-ONLY · Python standard library only")
     print("At the end, choose secure upload, email fallback, or keep the report local.")
-    print("No inverter configuration write operation is implemented.\n")
+    print("No inverter configuration write operation is implemented.")
+    print(
+        "IMPORTANT: run this while the inverter is actively producing solar power "
+        "(daytime, enough sunlight), not at night or before sunrise. Many loggers "
+        "are powered only from the PV panels and are unreachable on the network "
+        "once production stops, which can look like an unsupported or undetected "
+        "device even when it is not.\n"
+    )
 
     try:
         targets, resolution = resolve_targets(args)
